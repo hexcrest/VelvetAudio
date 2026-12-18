@@ -7,11 +7,18 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import org.schabi.newpipe.extractor.localization.Localization
+import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import java.util.Locale
 
 object StreamClientHeaders {
     private const val WEB_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+
+    private val visionOsUa: String by lazy {
+        runCatching { YoutubeParsingHelper.getVisionOsUserAgent(Localization("en", "US")) }
+            .getOrDefault("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15")
+    }
 
     fun headersFor(url: String): Map<String, String> {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return mapOf("User-Agent" to WEB_UA)
@@ -19,6 +26,9 @@ object StreamClientHeaders {
         val cver = uri.getQueryParameter("cver").orEmpty()
 
         return when {
+            client == "VISIONOS" -> mapOf(
+                "User-Agent" to visionOsUa
+            )
             client.startsWith("IOS") -> mapOf(
                 "User-Agent" to "com.google.ios.youtube/${cver.ifBlank { "20.10.4" }} (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)"
             )
@@ -86,6 +96,7 @@ class ChunkedDataSource(
     }
 
     override fun open(dataSpec: DataSpec): Long {
+        closeChunk()
         baseSpec = dataSpec
         position = dataSpec.position
 
@@ -129,8 +140,8 @@ class ChunkedDataSource(
             .setLength(length)
             .setHttpRequestHeaders(clientHeaders)
             .build()
-        upstream.open(spec)
-        chunkRemaining = length
+        val opened = upstream.open(spec)
+        chunkRemaining = if (opened > 0L) minOf(opened, length) else length
         chunkOpen = true
     }
 

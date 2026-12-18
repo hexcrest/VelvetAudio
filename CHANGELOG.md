@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.0.3] - 2026-12-18
+
+### Fixed
+- **Seek Forward Playback Stall Fixed:**
+  - Enabled Mozilla Rhino interpreted mode (`ContextFactory.initGlobal` with `cx.setInterpretedMode(true)`) so `NewPipeExtractor` signature/`n`-parameter JavaScript evaluation works reliably on Android ART instead of silently falling back to 1MB-capped `IOS` URLs.
+  - Added explicit `VISIONOS` User-Agent mapping in `StreamClientHeaders`, clean chunk closure on `ChunkedDataSource.open()`, automatic stream-cache invalidation + one-shot retry in `PlaybackController.onPlayerError`, and safe seek bounds.
+- **Apple Music / BitChord Kinetic Synced Lyrics:**
+  - Fixed LRCLIB search picking plain lyrics ahead of synced results, added `LyricsQueryCleaner` to strip `(Official Video)` / `- Topic` noise, and re-queries synced lyrics once ExoPlayer resolves actual track duration.
+  - Fixed LazyColumn item index offset during intro interludes, added **120Hz frame-interpolated playhead** (`withFrameMillis`), and synthesized proportional word timings for line-level `.lrc` files so every synced song glows word-by-word and auto-scrolls smoothly.
+- **Playlist Play, Shuffle & Remix Buttons:**
+  - Added **Play**, **Shuffle**, and **Remix** (AutoMix DJ + Personalized Radio blend) action buttons to every playlist, album, and collection screen.
+
 ## [2.0.2] - 2026-12-18
 
 ### Fixed

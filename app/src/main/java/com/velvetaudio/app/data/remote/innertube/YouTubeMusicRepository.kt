@@ -183,6 +183,10 @@ class YouTubeMusicRepository @Inject constructor(
         return client.setLikeStatus(videoId, liked)
     }
 
+    fun invalidateStreamCache(videoId: String) {
+        streamCache.remove(videoId)
+    }
+
     suspend fun resolveStream(track: Track): ResolvedStream? {
         if (track.sourceType == AudioSourceType.LOCAL && !track.localUri.isNullOrBlank()) {
             return ResolvedStream(

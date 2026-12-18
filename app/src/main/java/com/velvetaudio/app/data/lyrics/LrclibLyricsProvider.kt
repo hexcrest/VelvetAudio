@@ -26,50 +26,71 @@ class LrclibLyricsProvider @Inject constructor(
     override val sourceName: String = "LRCLIB"
 
     override suspend fun fetchLyrics(track: Track): LyricsResult? {
-        val durationSec = (track.durationMs / 1000.0).takeIf { it > 0.0 }
+        val (cleanTitle, cleanArtist) = LyricsQueryCleaner.cleanTrack(track)
+        val durationSec = (track.durationMs / 1000.0).takeIf { it > 5.0 }
 
-        // 1. Direct /api/get
-        val getObj = runCatching {
-            val text: String = httpClient.get("https://lrclib.net/api/get") {
-                header("Lrclib-App-Id", "VelvetAudio/1.0.0")
-                parameter("track_name", track.title)
-                parameter("artist_name", track.artist)
-                if (track.album.isNotBlank()) parameter("album_name", track.album)
-                if (durationSec != null) parameter("duration", durationSec.toInt())
-            }.body()
-            json.parseToJsonElement(text).jsonObject
-        }.getOrNull()
+        // 1. Direct /api/get only when we know the duration (LRCLIB requires duration on /api/get)
+        if (durationSec != null) {
+            val getObj = runCatching {
+                val text: String = httpClient.get("https://lrclib.net/api/get") {
+                    header("Lrclib-App-Id", "VelvetAudio/2.0.3")
+                    parameter("track_name", cleanTitle)
+                    parameter("artist_name", cleanArtist)
+                    if (track.album.isNotBlank()) parameter("album_name", track.album)
+                    parameter("duration", durationSec.toInt())
+                }.body()
+                json.parseToJsonElement(text).jsonObject
+            }.getOrNull()
 
-        getObj?.let { parseLrclibItem(track.id, it, durationSec) }?.let { return it }
+            getObj?.let { parseLrclibItem(track.id, it, durationSec) }?.let {
+                if (it.isSynced) return it
+            }
+        }
 
-        // 2. Fallback /api/search
-        val searchItems = runCatching {
-            val text: String = httpClient.get("https://lrclib.net/api/search") {
-                header("Lrclib-App-Id", "VelvetAudio/1.0.0")
-                parameter("track_name", track.title)
-                parameter("artist_name", track.artist)
-            }.body()
-            json.parseToJsonElement(text).jsonArray
-        }.getOrNull() ?: return null
+        // 2. /api/search with cleaned title + artist, then title-only fallback
+        val searchItems = searchLrclib(cleanTitle, cleanArtist)
+            .ifEmpty { searchLrclib(cleanTitle, null) }
+        if (searchItems.isEmpty()) return null
 
-        val matchingSynced = searchItems.mapNotNull { it as? JsonObject }
+        // Always prefer SYNCED results first (duration-matched first, then any synced)
+        val syncedMatched = searchItems
             .filter { item ->
                 val itemDur = item["duration"]?.jsonPrimitive?.doubleOrNull
-                durationSec == null || itemDur == null || abs(itemDur - durationSec) <= 2.5
+                durationSec == null || itemDur == null || abs(itemDur - durationSec) <= 4.5
             }
-            .firstNotNullOfOrNull { parseLrclibItem(track.id, it, durationSec) }
+            .firstNotNullOfOrNull { parseLrclibItem(track.id, it, durationSec, syncedOnly = true) }
+        if (syncedMatched != null) return syncedMatched
 
-        return matchingSynced ?: searchItems.mapNotNull { it as? JsonObject }
-            .firstNotNullOfOrNull { parseLrclibItem(track.id, it, durationSec) }
+        val anySynced = searchItems.firstNotNullOfOrNull {
+            parseLrclibItem(track.id, it, targetDurationSec = null, syncedOnly = true)
+        }
+        if (anySynced != null) return anySynced
+
+        // 3. Plain lyrics fallback
+        return searchItems.firstNotNullOfOrNull {
+            parseLrclibItem(track.id, it, targetDurationSec = null, syncedOnly = false)
+        }
+    }
+
+    private suspend fun searchLrclib(title: String, artist: String?): List<JsonObject> {
+        return runCatching {
+            val text: String = httpClient.get("https://lrclib.net/api/search") {
+                header("Lrclib-App-Id", "VelvetAudio/2.0.3")
+                parameter("track_name", title)
+                if (!artist.isNullOrBlank()) parameter("artist_name", artist)
+            }.body()
+            json.parseToJsonElement(text).jsonArray.mapNotNull { it as? JsonObject }
+        }.getOrDefault(emptyList())
     }
 
     private fun parseLrclibItem(
         trackId: String,
         obj: JsonObject,
-        targetDurationSec: Double?
+        targetDurationSec: Double?,
+        syncedOnly: Boolean = false
     ): LyricsResult? {
         val itemDur = obj["duration"]?.jsonPrimitive?.doubleOrNull
-        if (targetDurationSec != null && itemDur != null && abs(itemDur - targetDurationSec) > 3.0) {
+        if (targetDurationSec != null && itemDur != null && abs(itemDur - targetDurationSec) > 5.0) {
             return null
         }
 
@@ -90,7 +111,7 @@ class LrclibLyricsProvider @Inject constructor(
             }
         }
 
-        if (plain.isNotBlank()) {
+        if (!syncedOnly && plain.isNotBlank()) {
             return LyricsResult(
                 trackId = trackId,
                 sourceName = sourceName,

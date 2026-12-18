@@ -75,6 +75,7 @@ class PlaybackController @Inject constructor(
     private var resolveJob: Job? = null
     private var crossfadeTriggeredForId: String? = null
     private var fadeInJob: Job? = null
+    private var retriedTrackId: String? = null
 
     init {
         connectService()
@@ -172,6 +173,19 @@ class PlaybackController @Inject constructor(
             }
 
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val st = _state.value
+                val track = st.currentTrack
+                if (track != null && retriedTrackId != track.id && st.currentIndex in st.queue.indices) {
+                    retriedTrackId = track.id
+                    ytRepository.invalidateStreamCache(track.id)
+                    playIndexInternal(
+                        index = st.currentIndex,
+                        isCrossfade = false,
+                        initialSeekMs = st.positionMs,
+                        autoPlay = true
+                    )
+                    return
+                }
                 _state.update {
                     it.copy(
                         isBuffering = false,
@@ -230,8 +244,12 @@ class PlaybackController @Inject constructor(
             mc.pause()
             broadcastPartySync(isPlayingOverride = false)
         } else {
-            if (mc.mediaItemCount == 0 && _state.value.currentTrack != null) {
-                playIndexInternal(_state.value.currentIndex.coerceAtLeast(0), isCrossfade = false)
+            if ((mc.mediaItemCount == 0 || mc.playbackState == Player.STATE_IDLE) && _state.value.currentTrack != null) {
+                playIndexInternal(
+                    index = _state.value.currentIndex.coerceAtLeast(0),
+                    isCrossfade = false,
+                    initialSeekMs = _state.value.positionMs
+                )
             } else {
                 mc.play()
                 broadcastPartySync(isPlayingOverride = true)
@@ -240,8 +258,25 @@ class PlaybackController @Inject constructor(
     }
 
     fun seekTo(positionMs: Long) {
-        val clamped = positionMs.coerceAtLeast(0L)
-        controller?.seekTo(clamped)
+        val mc = controller
+        val dur = _state.value.durationMs
+        val maxPos = if (dur > 1000L) dur - 250L else Long.MAX_VALUE
+        val clamped = positionMs.coerceIn(0L, maxPos)
+        if (mc != null) {
+            mc.volume = 1f
+            if (mc.playbackState == Player.STATE_IDLE && _state.value.currentTrack != null) {
+                playIndexInternal(
+                    index = _state.value.currentIndex.coerceAtLeast(0),
+                    isCrossfade = false,
+                    initialSeekMs = clamped
+                )
+                return
+            }
+            mc.seekTo(clamped)
+            if (mc.playbackState == Player.STATE_ENDED) {
+                mc.play()
+            }
+        }
         _state.update { it.copy(positionMs = clamped) }
         broadcastPartySync(positionOverride = clamped)
     }

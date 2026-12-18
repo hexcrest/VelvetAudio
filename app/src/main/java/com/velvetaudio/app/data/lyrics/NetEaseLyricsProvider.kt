@@ -24,10 +24,11 @@ class NetEaseLyricsProvider @Inject constructor(
     override val sourceName: String = "NetEase"
 
     override suspend fun fetchLyrics(track: Track): LyricsResult? {
+        val (cleanTitle, cleanArtist) = LyricsQueryCleaner.cleanTrack(track)
         val searchBody: String = httpClient.get("https://music.163.com/api/search/get/web") {
             header("Referer", "https://music.163.com/")
             header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-            parameter("s", "${track.title} ${track.artist}")
+            parameter("s", "$cleanTitle $cleanArtist")
             parameter("type", "1")
             parameter("limit", "5")
             parameter("offset", "0")

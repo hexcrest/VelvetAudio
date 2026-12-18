@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -1091,6 +1093,8 @@ fun CollectionDetailScreen(
     downloadProgress: Map<String, Float>,
     onBack: () -> Unit,
     onPlayQueue: (List<Track>, Int) -> Unit,
+    onShuffleQueue: (List<Track>) -> Unit,
+    onRemixQueue: (List<Track>) -> Unit,
     onOpenSubCollection: (MusicCollection) -> Unit,
     onToggleLike: (Track) -> Unit,
     onDownload: (Track) -> Unit,
@@ -1153,13 +1157,40 @@ fun CollectionDetailScreen(
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                     if (detail.tracks.isNotEmpty()) {
-                        Button(
-                            onClick = { onPlayQueue(detail.tracks, 0) },
-                            colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Magenta)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Rounded.PlayArrow, null)
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Play All (${detail.tracks.size})")
+                            Button(
+                                onClick = { onPlayQueue(detail.tracks, 0) },
+                                colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Magenta),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.PlayArrow, null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Play", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Button(
+                                onClick = { onShuffleQueue(detail.tracks) },
+                                colors = ButtonDefaults.buttonColors(containerColor = Color.White.copy(alpha = 0.14f)),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.Shuffle, null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Shuffle", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                            Button(
+                                onClick = { onRemixQueue(detail.tracks) },
+                                colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Indigo.copy(alpha = 0.65f)),
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, null, tint = VelvetColors.GoldAccent, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Remix", color = VelvetColors.GoldAccent, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
                         }
                     }
                 }

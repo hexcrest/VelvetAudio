@@ -290,6 +290,7 @@ fun NowPlayingScreen(
                                 lyrics = lyrics,
                                 isLoading = lyricsLoading,
                                 positionMs = playbackState.positionMs,
+                                isPlaying = playbackState.isPlaying,
                                 glowColor = paletteColors.primary,
                                 showTranslation = playbackPrefs.showLyricsTranslation,
                                 wordGlowEnabled = playbackPrefs.wordGlowLyrics,

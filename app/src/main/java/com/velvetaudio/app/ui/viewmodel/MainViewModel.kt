@@ -213,6 +213,21 @@ class MainViewModel @Inject constructor(
                     }
                 }
         }
+        // Re-try synced lyrics once ExoPlayer reports real duration if initial fetch lacked duration and returned plain/null
+        viewModelScope.launch {
+            playbackState
+                .map { it.currentTrack?.id to it.durationMs }
+                .distinctUntilChanged { old, new -> old.first == new.first && (old.second > 0L) == (new.second > 0L) }
+                .collect { (trackId, durMs) ->
+                    val track = playbackState.value.currentTrack
+                    if (track != null && track.id == trackId && durMs > 5000L && track.durationMs == 0L) {
+                        val currentLyrics = _lyricsState.value
+                        if (currentLyrics == null || !currentLyrics.isSynced) {
+                            loadLyricsForTrack(track.copy(durationMs = durMs), forceRefresh = true)
+                        }
+                    }
+                }
+        }
     }
 
     private fun observeAuthSync() {
@@ -299,6 +314,30 @@ class MainViewModel @Inject constructor(
 
     fun playTrack(track: Track) = playbackController.playTrack(track)
     fun playQueue(tracks: List<Track>, startIndex: Int = 0) = playbackController.playQueue(tracks, startIndex)
+
+    fun shuffleQueue(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        playbackController.playQueue(tracks.shuffled(), 0)
+    }
+
+    fun remixPlaylist(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        viewModelScope.launch {
+            val shuffled = tracks.shuffled()
+            // Enable Automix crossfade for seamless DJ mix
+            preferences.setPlaybackFlags(automix = true)
+            if (playbackPrefs.value.crossfadeDurationSec == 0) {
+                preferences.setCrossfadeSec(4)
+            }
+            val seed = shuffled.first()
+            val radio = if (seed.sourceType == com.velvetaudio.app.domain.model.AudioSourceType.YOUTUBE_MUSIC) {
+                runCatching { ytRepository.getPersonalizedRadio(seed) }.getOrDefault(emptyList())
+            } else emptyList()
+            val mixed = (shuffled + radio).distinctBy { it.id }
+            playbackController.playQueue(mixed, 0)
+            showMessage("Remixing ${shuffled.size} tracks with AutoMix DJ")
+        }
+    }
 
     fun addToQueue(track: Track) {
         playbackController.addToQueue(track)

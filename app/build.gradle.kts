@@ -24,8 +24,8 @@ android {
         applicationId = "com.velvetaudio.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.0.2"
+        versionCode = 5
+        versionName = "2.0.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -152,6 +152,7 @@ dependencies {
 
     implementation(libs.coil.compose)
     implementation(libs.newpipe.extractor)
+    testImplementation("junit:junit:4.13.2")
 }
 
 afterEvaluate {

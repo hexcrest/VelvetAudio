@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,6 +59,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -72,6 +74,7 @@ import com.velvetaudio.app.domain.model.LyricWord
 import com.velvetaudio.app.domain.model.LyricsResult
 import com.velvetaudio.app.ui.theme.VelvetColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlin.math.abs
 
 @Composable
@@ -79,6 +82,7 @@ fun KineticLyricsView(
     lyrics: LyricsResult?,
     isLoading: Boolean,
     positionMs: Long,
+    isPlaying: Boolean,
     glowColor: Color,
     showTranslation: Boolean,
     wordGlowEnabled: Boolean = true,
@@ -93,6 +97,22 @@ fun KineticLyricsView(
     val listState = rememberLazyListState()
     var manualScrollPauseUntil by remember { mutableLongStateOf(0L) }
     var isManualMode by remember { mutableStateOf(false) }
+
+    // 120Hz frame-interpolated playhead so word glow sweeps smoothly every frame
+    var smoothPositionMs by remember { mutableLongStateOf(positionMs) }
+    LaunchedEffect(positionMs, isPlaying) {
+        smoothPositionMs = positionMs
+        if (isPlaying) {
+            val basePos = positionMs
+            var startFrame = 0L
+            while (isActive) {
+                withFrameMillis { frameMs ->
+                    if (startFrame == 0L) startFrame = frameMs
+                    smoothPositionMs = basePos + (frameMs - startFrame)
+                }
+            }
+        }
+    }
 
     // Detect manual scroll and pause auto-scroll for 3 seconds
     LaunchedEffect(listState.isScrollInProgress) {
@@ -111,23 +131,28 @@ fun KineticLyricsView(
     }
 
     val lines = lyrics?.lines.orEmpty()
-    val activeIndex = remember(lines, positionMs) {
+    val effectivePos = smoothPositionMs
+    val activeIndex = remember(lines, effectivePos, lyrics?.isSynced) {
         if (lines.isEmpty() || lyrics?.isSynced != true) -1
-        else {
-            val idx = lines.indexOfLast { positionMs >= it.startTimeMs }
-            idx
-        }
+        else lines.indexOfLast { effectivePos >= it.startTimeMs }
     }
 
+    val introInterlude = interludeDotsEnabled &&
+        lyrics?.isSynced == true &&
+        lines.isNotEmpty() &&
+        lines.first().startTimeMs > 4000L &&
+        effectivePos < lines.first().startTimeMs
+
     // Spring-physics scroll positioning active line into the upper-middle focal area
-    LaunchedEffect(activeIndex, isManualMode) {
+    LaunchedEffect(activeIndex, isManualMode, introInterlude) {
         if (!isManualMode && activeIndex >= 0 && lyrics?.isSynced == true) {
+            val lazyIndex = activeIndex + if (introInterlude) 1 else 0
             val layoutInfo = listState.layoutInfo
-            val targetItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
+            val targetItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == lazyIndex }
             val focalY = (layoutInfo.viewportSize.height * 0.28f).toInt()
             if (targetItem != null) {
                 val delta = (targetItem.offset - focalY).toFloat()
-                if (abs(delta) > 8f) {
+                if (abs(delta) > 6f) {
                     listState.animateScrollBy(
                         value = delta,
                         animationSpec = spring(
@@ -137,7 +162,7 @@ fun KineticLyricsView(
                     )
                 }
             } else {
-                listState.animateScrollToItem(activeIndex, scrollOffset = -focalY)
+                listState.animateScrollToItem(lazyIndex, scrollOffset = -focalY)
             }
         }
     }
@@ -195,13 +220,10 @@ fun KineticLyricsView(
         } else {
             val hasTranslations = remember(lines) { lines.any { !it.translation.isNullOrBlank() } }
 
-            // Check if currently in a >4s instrumental interlude
-            val introInterlude = interludeDotsEnabled && lyrics.isSynced && lines.first().startTimeMs > 4000L && positionMs < lines.first().startTimeMs
-
             LazyColumn(
                 state = listState,
-                contentPadding = PaddingValues(top = 64.dp, bottom = 120.dp, start = 24.dp, end = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
+                contentPadding = PaddingValues(top = 64.dp, bottom = 120.dp, start = 20.dp, end = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 if (introInterlude) {
@@ -209,8 +231,9 @@ fun KineticLyricsView(
                         InterludeDotsRow(
                             startMs = 0L,
                             endMs = lines.first().startTimeMs,
-                            positionMs = positionMs,
-                            glowColor = glowColor
+                            positionMs = effectivePos,
+                            glowColor = glowColor,
+                            modifier = Modifier.padding(horizontal = 8.dp)
                         )
                     }
                 }
@@ -226,17 +249,17 @@ fun KineticLyricsView(
                         !lyrics.isSynced -> 0.92f
                         isManualMode -> if (isActive) 1f else 0.72f
                         isActive -> 1f
-                        distance == 1 -> 0.35f
-                        distance == 2 -> 0.24f
-                        else -> 0.15f
+                        distance == 1 -> 0.38f
+                        distance == 2 -> 0.25f
+                        else -> 0.16f
                     }
                     val animatedAlpha by animateFloatAsState(
                         targetValue = targetAlpha,
-                        animationSpec = tween(350),
+                        animationSpec = tween(260),
                         label = "lineAlpha"
                     )
 
-                    val targetScale = if (isActive) 1.06f else 1.0f
+                    val targetScale = if (isActive) 1.05f else 1.0f
                     val animatedScale by animateFloatAsState(
                         targetValue = targetScale,
                         animationSpec = spring(
@@ -248,13 +271,13 @@ fun KineticLyricsView(
 
                     val targetBlurDp: Dp = when {
                         !blurEnabled || !lyrics.isSynced || isManualMode || isActive -> 0.dp
-                        distance == 1 -> 2.dp
-                        distance == 2 -> 3.5.dp
-                        else -> 6.dp
+                        distance == 1 -> 1.8.dp
+                        distance == 2 -> 3.2.dp
+                        else -> 5.5.dp
                     }
                     val animatedBlur by animateDpAsState(
                         targetValue = targetBlurDp,
-                        animationSpec = tween(320),
+                        animationSpec = tween(260),
                         label = "lineBlur"
                     )
 
@@ -264,7 +287,7 @@ fun KineticLyricsView(
                             .graphicsLayer {
                                 scaleX = animatedScale
                                 scaleY = animatedScale
-                                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                transformOrigin = TransformOrigin(0f, 0.5f)
                             }
                             .then(
                                 if (Build.VERSION.SDK_INT >= 31 && animatedBlur > 0.2.dp) {
@@ -274,6 +297,10 @@ fun KineticLyricsView(
                                 }
                             )
                             .alpha(animatedAlpha)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                if (isActive) glowColor.copy(alpha = 0.14f) else Color.Transparent
+                            )
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
@@ -285,12 +312,13 @@ fun KineticLyricsView(
                                     onSeekTo(line.startTimeMs)
                                 }
                             }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
                     ) {
                         if (isActive && lyrics.isSynced) {
                             if (wordGlowEnabled) {
                                 ActiveGlowingLyricLine(
                                     line = line,
-                                    positionMs = positionMs,
+                                    positionMs = effectivePos,
                                     glowColor = glowColor
                                 )
                             } else {
@@ -306,8 +334,8 @@ fun KineticLyricsView(
                             Text(
                                 text = line.text,
                                 color = Color.White,
-                                fontSize = if (lyrics.isSynced) 24.sp else 19.sp,
-                                lineHeight = if (lyrics.isSynced) 32.sp else 27.sp,
+                                fontSize = if (lyrics.isSynced) 23.sp else 19.sp,
+                                lineHeight = if (lyrics.isSynced) 31.sp else 27.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
@@ -327,20 +355,20 @@ fun KineticLyricsView(
                     // Interlude dots after this line if gap to next vocal > 4 seconds
                     val nextLine = lines.getOrNull(index + 1)
                     if (interludeDotsEnabled && lyrics.isSynced && nextLine != null) {
-                        val gapStart = if (line.words.isNotEmpty()) line.words.last().endTimeMs else (line.startTimeMs + 2500L)
+                        val gapStart = if (line.words.isNotEmpty()) line.words.last().endTimeMs else (line.startTimeMs + 2800L)
                         val gapDuration = nextLine.startTimeMs - gapStart
-                        val inGap = gapDuration > 4000L && positionMs in gapStart until nextLine.startTimeMs
+                        val inGap = gapDuration > 4000L && effectivePos in gapStart until nextLine.startTimeMs
                         AnimatedVisibility(
                             visible = inGap,
-                            enter = fadeIn(tween(300)),
-                            exit = fadeOut(tween(300))
+                            enter = fadeIn(tween(260)),
+                            exit = fadeOut(tween(260))
                         ) {
                             InterludeDotsRow(
                                 startMs = gapStart,
                                 endMs = nextLine.startTimeMs,
-                                positionMs = positionMs,
+                                positionMs = effectivePos,
                                 glowColor = glowColor,
-                                modifier = Modifier.padding(top = 16.dp)
+                                modifier = Modifier.padding(top = 12.dp, start = 10.dp)
                             )
                         }
                     }
@@ -358,13 +386,14 @@ fun KineticLyricsView(
             ) {
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.42f)
+                    color = Color.Black.copy(alpha = 0.45f)
                 ) {
                     Text(
                         text = buildString {
                             append("Lyrics • ${lyrics.sourceName}")
-                            if (lyrics.hasWordTiming) append(" • Word-Sync")
-                            else if (!lyrics.isSynced) append(" • Plain")
+                            if (lyrics.hasWordTiming) append(" • Syllable Sync")
+                            else if (lyrics.isSynced) append(" • Synced")
+                            else append(" • Plain")
                         },
                         color = VelvetColors.TextSecondary,
                         fontSize = 11.sp,
@@ -382,7 +411,7 @@ fun KineticLyricsView(
                                 .clip(CircleShape)
                                 .background(
                                     if (showTranslation) glowColor.copy(alpha = 0.45f)
-                                    else Color.Black.copy(alpha = 0.42f)
+                                    else Color.Black.copy(alpha = 0.45f)
                                 )
                         ) {
                             Icon(
@@ -398,7 +427,7 @@ fun KineticLyricsView(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(Color.Black.copy(alpha = 0.42f))
+                            .background(Color.Black.copy(alpha = 0.45f))
                     ) {
                         Icon(
                             Icons.Rounded.Refresh,
@@ -420,31 +449,52 @@ private fun ActiveGlowingLyricLine(
     positionMs: Long,
     glowColor: Color
 ) {
-    if (line.words.isNotEmpty()) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(0.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            line.words.forEach { word ->
-                val dur = (word.endTimeMs - word.startTimeMs).coerceAtLeast(80L).toFloat()
-                val progress = ((positionMs - word.startTimeMs).toFloat() / dur).coerceIn(0f, 1f)
-                SweepGlowText(
-                    text = word.text,
-                    sweepProgress = progress,
-                    glowColor = glowColor
-                )
-            }
+    val words = remember(line) {
+        if (line.words.isNotEmpty()) line.words
+        else synthesizeWordTimings(line)
+    }
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(0.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        words.forEach { word ->
+            val dur = (word.endTimeMs - word.startTimeMs).coerceAtLeast(80L).toFloat()
+            val progress = ((positionMs - word.startTimeMs).toFloat() / dur).coerceIn(0f, 1f)
+            SweepGlowText(
+                text = word.text,
+                sweepProgress = progress,
+                glowColor = glowColor
+            )
         }
-    } else {
-        // Line-level .lrc smooth word-sweep shimmer fallback
-        val dur = (line.endTimeMs - line.startTimeMs).coerceAtLeast(900L).toFloat()
-        val lineProgress = ((positionMs - line.startTimeMs).toFloat() / dur).coerceIn(0f, 1f)
-        SweepGlowText(
-            text = line.text,
-            sweepProgress = lineProgress,
-            glowColor = glowColor
-        )
+    }
+}
+
+/**
+ * Distributes phrase duration proportionally across words when an .lrc file has line-level
+ * timestamps so wrapped multi-line lyrics still illuminate word-by-word smoothly.
+ */
+private fun synthesizeWordTimings(line: LyricLine): List<LyricWord> {
+    val tokens = Regex("""\S+\s*""").findAll(line.text).map { it.value }.toList()
+    if (tokens.isEmpty()) return listOf(LyricWord(line.text, line.startTimeMs, line.endTimeMs))
+
+    val rawSpan = (line.endTimeMs - line.startTimeMs).coerceAtLeast(900L)
+    val estimatedVocalSpan = maxOf(1600L, line.text.length * 68L)
+    val phraseDur = minOf(rawSpan, estimatedVocalSpan).coerceAtLeast(800L)
+    val totalChars = tokens.sumOf { it.trim().length.coerceAtLeast(1) }.coerceAtLeast(1)
+
+    var cursor = line.startTimeMs
+    return tokens.mapIndexed { idx, token ->
+        val weight = token.trim().length.coerceAtLeast(1).toFloat() / totalChars.toFloat()
+        val wDur = if (idx == tokens.lastIndex) {
+            (line.startTimeMs + phraseDur - cursor).coerceAtLeast(120L)
+        } else {
+            (phraseDur * weight).toLong().coerceAtLeast(90L)
+        }
+        val word = LyricWord(text = token, startTimeMs = cursor, endTimeMs = cursor + wDur)
+        cursor += wDur
+        word
     }
 }
 
@@ -454,7 +504,7 @@ private fun SweepGlowText(
     sweepProgress: Float,
     glowColor: Color
 ) {
-    val activeAlphaGlow = (0.35f + 0.65f * sweepProgress)
+    val activeAlphaGlow = 0.25f + 0.75f * sweepProgress
     Text(
         text = text,
         style = TextStyle(
@@ -463,9 +513,9 @@ private fun SweepGlowText(
             fontWeight = FontWeight.ExtraBold,
             color = Color.White,
             shadow = Shadow(
-                color = glowColor.copy(alpha = 0.72f * activeAlphaGlow),
+                color = glowColor.copy(alpha = 0.85f * activeAlphaGlow),
                 offset = Offset.Zero,
-                blurRadius = 22f * activeAlphaGlow
+                blurRadius = 24f * activeAlphaGlow
             )
         ),
         modifier = Modifier
@@ -474,7 +524,7 @@ private fun SweepGlowText(
                 drawContent()
                 val width = size.width.coerceAtLeast(1f)
                 val edge = sweepProgress.coerceIn(0f, 1f)
-                val softWidth = 0.14f
+                val softWidth = 0.16f
                 val startFade = (edge - softWidth).coerceIn(0f, 1f)
                 val endFade = (edge + softWidth).coerceIn(0f, 1f)
 
@@ -482,8 +532,8 @@ private fun SweepGlowText(
                     colorStops = arrayOf(
                         0f to Color.White,
                         startFade to Color.White,
-                        endFade to Color.White.copy(alpha = 0.35f),
-                        1f to Color.White.copy(alpha = 0.35f)
+                        endFade to Color.White.copy(alpha = 0.36f),
+                        1f to Color.White.copy(alpha = 0.36f)
                     ),
                     start = Offset.Zero,
                     end = Offset(width, 0f)
@@ -526,13 +576,10 @@ private fun InterludeDotsRow(
                         scaleY = scale
                     }
                     .clip(CircleShape)
-                    .background(
-                        Color.White.copy(alpha = 0.25f + 0.75f * dotFill)
-                    )
+                    .background(Color.White.copy(alpha = 0.25f + 0.75f * dotFill))
                     .then(
-                        if (dotFill > 0.1f) {
-                            Modifier.background(glowColor.copy(alpha = 0.25f * dotFill))
-                        } else Modifier
+                        if (dotFill > 0.1f) Modifier.background(glowColor.copy(alpha = 0.28f * dotFill))
+                        else Modifier
                     )
             )
         }

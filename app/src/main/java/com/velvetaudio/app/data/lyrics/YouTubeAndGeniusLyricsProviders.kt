@@ -58,9 +58,10 @@ class GeniusLyricsProvider @Inject constructor(
     override val sourceName: String = "Genius"
 
     override suspend fun fetchLyrics(track: Track): LyricsResult? {
+        val (cleanTitle, cleanArtist) = LyricsQueryCleaner.cleanTrack(track)
         val searchBody: String = httpClient.get("https://genius.com/api/search/multi") {
             header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-            parameter("q", "${track.title} ${track.artist}")
+            parameter("q", "$cleanTitle $cleanArtist")
         }.body()
 
         val root = json.parseToJsonElement(searchBody).jsonObject

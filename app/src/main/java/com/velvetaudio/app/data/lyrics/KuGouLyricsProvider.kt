@@ -23,12 +23,13 @@ class KuGouLyricsProvider @Inject constructor(
     override val sourceName: String = "KuGou"
 
     override suspend fun fetchLyrics(track: Track): LyricsResult? {
+        val (cleanTitle, cleanArtist) = LyricsQueryCleaner.cleanTrack(track)
         val durationMs = track.durationMs.takeIf { it > 0 } ?: 200_000L
         val searchBody: String = httpClient.get("https://lyrics.kugou.com/search") {
             parameter("ver", "1")
             parameter("man", "yes")
             parameter("client", "pc")
-            parameter("keyword", "${track.artist} - ${track.title}")
+            parameter("keyword", "$cleanArtist - $cleanTitle")
             parameter("duration", durationMs)
         }.body()
 

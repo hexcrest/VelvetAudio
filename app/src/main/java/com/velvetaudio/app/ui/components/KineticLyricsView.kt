@@ -41,6 +41,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -50,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
@@ -95,8 +97,21 @@ fun KineticLyricsView(
     onToggleTranslation: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onRefreshLyrics: () -> Unit,
+    syncOffsetMs: Long = 0L,
+    onAdjustSyncOffset: (Long) -> Unit = {},
+    onResetSyncOffset: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    // Keep screen awake ONLY while Lyrics Mode is active; restore previous flag immediately on exit.
+    val hostView = LocalView.current
+    DisposableEffect(hostView) {
+        val prevKeepScreenOn = hostView.keepScreenOn
+        hostView.keepScreenOn = true
+        onDispose {
+            hostView.keepScreenOn = prevKeepScreenOn
+        }
+    }
+
     val haptic = LocalHapticFeedback.current
     val listState = rememberLazyListState()
     var manualScrollPauseUntil by remember { mutableLongStateOf(0L) }
@@ -156,7 +171,7 @@ fun KineticLyricsView(
     }
 
     val lines = lyrics?.lines.orEmpty()
-    val effectivePos = smoothPositionMs
+    val effectivePos = (smoothPositionMs + syncOffsetMs).coerceAtLeast(0L)
     val activeIndex = remember(lines, effectivePos, lyrics?.isSynced) {
         if (lines.isEmpty() || lyrics?.isSynced != true) -1
         else lines.indexOfLast { effectivePos >= it.startTimeMs }
@@ -268,7 +283,7 @@ fun KineticLyricsView(
 
                 itemsIndexed(
                     items = lines,
-                    key = { index, line -> "${index}_${line.startTimeMs}" }
+                    key = { index, line -> "${lyrics.trackId}_${index}_${line.startTimeMs}" }
                 ) { index, line ->
                     val isActive = if (lyrics.isSynced) index == activeIndex else false
                     val distance = if (activeIndex >= 0 && lyrics.isSynced) abs(index - activeIndex) else 0
@@ -434,7 +449,49 @@ fun KineticLyricsView(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (lyrics.isSynced) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = Color.Black.copy(alpha = 0.45f)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "-0.5s",
+                                    color = VelvetColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onAdjustSyncOffset(-500L) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                                Text(
+                                    text = if (syncOffsetMs == 0L) "Sync" else String.format("%+.1fs", syncOffsetMs / 1000f),
+                                    color = if (syncOffsetMs == 0L) Color.White else VelvetColors.GoldAccent,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onResetSyncOffset() }
+                                        .padding(horizontal = 4.dp, vertical = 4.dp)
+                                )
+                                Text(
+                                    text = "+0.5s",
+                                    color = VelvetColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { onAdjustSyncOffset(500L) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
                     if (hasTranslations) {
                         IconButton(
                             onClick = onToggleTranslation,

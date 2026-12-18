@@ -114,37 +114,137 @@ object InnerTubeParser {
     }
 
     fun parseSearchResults(root: JsonObject): SearchResults {
-        val songs = mutableListOf<Track>()
-        val albums = mutableListOf<MusicCollection>()
-        val artists = mutableListOf<MusicCollection>()
-        val playlists = mutableListOf<MusicCollection>()
+        val songs = linkedMapOf<String, Track>()
+        val albums = linkedMapOf<String, MusicCollection>()
+        val artists = linkedMapOf<String, MusicCollection>()
+        val playlists = linkedMapOf<String, MusicCollection>()
 
+        fun collectParsedItem(parsed: HomeCardItem, shelfHint: String = "") {
+            when (parsed) {
+                is HomeCardItem.SongItem -> songs.putIfAbsent(parsed.track.id, parsed.track)
+                is HomeCardItem.CollectionItem -> {
+                    val col = parsed.collection
+                    when (col.type) {
+                        CollectionType.ALBUM -> albums.putIfAbsent(col.id, col)
+                        CollectionType.ARTIST -> artists.putIfAbsent(col.id, col)
+                        else -> when {
+                            shelfHint.contains("album") -> albums.putIfAbsent(col.id, col.copy(type = CollectionType.ALBUM))
+                            shelfHint.contains("artist") -> artists.putIfAbsent(col.id, col.copy(type = CollectionType.ARTIST))
+                            else -> playlists.putIfAbsent(col.id, col)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 1. Top Result hero card (present in ALL search)
+        val cardShelves = findObjectsByKey(root, "musicCardShelfRenderer")
+        for (card in cardShelves) {
+            parseMusicCardShelfTopItem(card)?.let { collectParsedItem(it) }
+            val nested = card["contents"]?.jsonArray.orEmpty()
+            for (el in nested) {
+                val item = (el as? JsonObject)?.get("musicResponsiveListItemRenderer")?.jsonObject ?: continue
+                parseResponsiveListItem(item)?.let { collectParsedItem(it) }
+            }
+        }
+
+        // 2. Filtered search shelves (Songs / Albums / Artists / Playlists)
         val shelves = findObjectsByKey(root, "musicShelfRenderer")
         for (shelf in shelves) {
             val shelfTitle = shelf["title"]?.let(::extractRunsText)?.lowercase().orEmpty()
             val contents = shelf["contents"]?.jsonArray ?: continue
             for (el in contents) {
                 val item = (el as? JsonObject)?.get("musicResponsiveListItemRenderer")?.jsonObject ?: continue
-                val parsed = parseResponsiveListItem(item) ?: continue
-                when (parsed) {
-                    is HomeCardItem.SongItem -> songs.add(parsed.track)
-                    is HomeCardItem.CollectionItem -> {
-                        when (parsed.collection.type) {
-                            CollectionType.ALBUM -> albums.add(parsed.collection)
-                            CollectionType.ARTIST -> artists.add(parsed.collection)
-                            else -> {
-                                when {
-                                    shelfTitle.contains("album") -> albums.add(parsed.collection.copy(type = CollectionType.ALBUM))
-                                    shelfTitle.contains("artist") -> artists.add(parsed.collection.copy(type = CollectionType.ARTIST))
-                                    else -> playlists.add(parsed.collection)
-                                }
-                            }
-                        }
-                    }
+                parseResponsiveListItem(item)?.let { collectParsedItem(it, shelfTitle) }
+            }
+        }
+
+        // 3. Modern WEB_REMIX "ALL" search itemSectionRenderer lists
+        val itemSections = findObjectsByKey(root, "itemSectionRenderer")
+        for (section in itemSections) {
+            val contents = section["contents"]?.jsonArray ?: continue
+            for (el in contents) {
+                val obj = el as? JsonObject ?: continue
+                obj["musicResponsiveListItemRenderer"]?.jsonObject?.let { item ->
+                    parseResponsiveListItem(item)?.let { collectParsedItem(it) }
+                }
+                obj["musicTwoRowItemRenderer"]?.jsonObject?.let { twoRow ->
+                    parseTwoRowItem(twoRow)?.let { collectParsedItem(it) }
                 }
             }
         }
-        return SearchResults(songs = songs, albums = albums, artists = artists, playlists = playlists)
+
+        // 4. Fallback sweep in case InnerTube nests responsive list items under another container
+        if (songs.isEmpty() && albums.isEmpty() && artists.isEmpty() && playlists.isEmpty()) {
+            for (item in findObjectsByKey(root, "musicResponsiveListItemRenderer")) {
+                parseResponsiveListItem(item)?.let { collectParsedItem(it) }
+            }
+        }
+
+        return SearchResults(
+            songs = songs.values.toList(),
+            albums = albums.values.toList(),
+            artists = artists.values.toList(),
+            playlists = playlists.values.toList()
+        )
+    }
+
+    private fun parseMusicCardShelfTopItem(card: JsonObject): HomeCardItem? {
+        val title = card["title"]?.let(::extractRunsText)?.takeIf { it.isNotBlank() } ?: return null
+        val subtitle = card["subtitle"]?.let(::extractRunsText).orEmpty()
+        val artwork = extractThumbnailUrl(card)
+        val onTap = card["onTap"]?.jsonObject
+            ?: card["title"]?.jsonObject?.get("runs")?.jsonArray?.firstOrNull()?.jsonObject
+                ?.get("navigationEndpoint")?.jsonObject
+
+        val watchEndpoint = onTap?.get("watchEndpoint")?.jsonObject
+        val videoId = watchEndpoint?.get("videoId")?.jsonPrimitive?.contentOrNull
+        if (!videoId.isNullOrBlank()) {
+            val parts = subtitle.split(" • ").map { it.trim() }.filter { it.isNotBlank() }
+            val filtered = parts.filterNot {
+                it.equals("Song", ignoreCase = true) ||
+                    it.equals("Video", ignoreCase = true) ||
+                    it.contains("views", ignoreCase = true) ||
+                    it.contains("plays", ignoreCase = true)
+            }
+            val durationPart = filtered.lastOrNull { it.matches(Regex("\\d+:\\d{2}(:\\d{2})?")) }
+            val meta = if (durationPart != null) filtered.dropLast(1) else filtered
+            return HomeCardItem.SongItem(
+                Track(
+                    id = videoId,
+                    title = title,
+                    artist = meta.firstOrNull() ?: "YouTube Music",
+                    album = meta.getOrNull(1) ?: "",
+                    durationMs = parseDurationMs(durationPart),
+                    artworkUrl = artwork,
+                    sourceType = AudioSourceType.YOUTUBE_MUSIC
+                )
+            )
+        }
+
+        val browseEndpoint = onTap?.get("browseEndpoint")?.jsonObject
+        val browseId = browseEndpoint?.get("browseId")?.jsonPrimitive?.contentOrNull
+        if (!browseId.isNullOrBlank()) {
+            val pageType = browseEndpoint["browseEndpointContextSupportedConfigs"]?.jsonObject
+                ?.get("browseEndpointContextMusicConfig")?.jsonObject
+                ?.get("pageType")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val type = when {
+                pageType.contains("ALBUM") || browseId.startsWith("MPREb_") -> CollectionType.ALBUM
+                pageType.contains("ARTIST") || browseId.startsWith("UC") -> CollectionType.ARTIST
+                else -> CollectionType.PLAYLIST
+            }
+            return HomeCardItem.CollectionItem(
+                MusicCollection(
+                    id = browseId,
+                    title = title,
+                    subtitle = subtitle,
+                    artworkUrl = artwork,
+                    type = type,
+                    browseParams = browseEndpoint["params"]?.jsonPrimitive?.contentOrNull
+                )
+            )
+        }
+        return null
     }
 
     fun parseCollectionDetail(root: JsonObject, fallback: MusicCollection): CollectionDetail {

@@ -60,9 +60,8 @@ class LyricsRepository @Inject constructor(
                 runCatching { provider.fetchLyrics(track) }.getOrNull()
             } ?: continue
 
-            cacheResult(result)
-
             if (result.isSynced && result.lines.isNotEmpty()) {
+                cacheResult(result)
                 return@withContext result
             }
             if (bestPlainFallback == null && (result.lines.isNotEmpty() || result.plainText.isNotBlank())) {
@@ -70,6 +69,14 @@ class LyricsRepository @Inject constructor(
             }
         }
 
+        if (bestPlainFallback != null) {
+            val hasSyncedAlready = runCatching {
+                lyricsCacheDao.getAllForTrack(track.id).any { it.isSynced }
+            }.getOrDefault(false)
+            if (!hasSyncedAlready) {
+                cacheResult(bestPlainFallback)
+            }
+        }
         bestPlainFallback
     }
 

@@ -81,6 +81,7 @@ import com.velvetaudio.app.data.local.AuthState
 import com.velvetaudio.app.data.local.db.PlaylistEntity
 import com.velvetaudio.app.data.remote.innertube.YouTubeLibraryBundle
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository.SearchFilter
+import com.velvetaudio.app.data.repository.TasteRecommendationsState
 import com.velvetaudio.app.domain.model.CollectionDetail
 import com.velvetaudio.app.domain.model.ConnectedAudioDevice
 import com.velvetaudio.app.domain.model.HomeCardItem
@@ -102,6 +103,7 @@ import com.velvetaudio.app.ui.viewmodel.SearchUiState
 fun HomeScreen(
     sections: List<HomeSection>,
     recentlyPlayed: List<Track>,
+    tasteRecommendations: TasteRecommendationsState,
     isLoading: Boolean,
     activeTrackId: String?,
     connectedDevice: ConnectedAudioDevice,
@@ -109,6 +111,7 @@ fun HomeScreen(
     listenTogetherState: ListenTogetherUiState,
     downloadProgress: Map<String, Float>,
     onRefresh: () -> Unit,
+    onRefreshTaste: () -> Unit,
     onPlayTrack: (Track) -> Unit,
     onPlayQueue: (List<Track>, Int) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
@@ -227,6 +230,117 @@ fun HomeScreen(
                     onClick = onOpenDsp,
                     modifier = Modifier.padding(horizontal = 20.dp)
                 )
+            }
+        }
+
+        if (tasteRecommendations.tracks.isNotEmpty() || tasteRecommendations.isLoading) {
+            item {
+                LiquidGlassSurface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(22.dp),
+                    tint = VelvetColors.Indigo.copy(alpha = 0.2f)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = VelvetColors.GoldAccent, modifier = Modifier.size(18.dp))
+                                    Text(
+                                        text = "For You • Velvet Taste",
+                                        color = VelvetColors.TextPrimary,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                                Text(
+                                    text = tasteRecommendations.tasteSummary,
+                                    color = VelvetColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (tasteRecommendations.tracks.isNotEmpty()) {
+                                    Surface(
+                                        onClick = { onPlayQueue(tasteRecommendations.tracks, 0) },
+                                        shape = CircleShape,
+                                        color = VelvetColors.Magenta
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(15.dp))
+                                            Spacer(modifier = Modifier.width(3.dp))
+                                            Text("Mix", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                                IconButton(onClick = onRefreshTaste, modifier = Modifier.size(34.dp)) {
+                                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh Taste Mix", tint = Color.White, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                        }
+
+                        if (tasteRecommendations.tracks.isNotEmpty()) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                itemsIndexed(
+                                    items = tasteRecommendations.tracks,
+                                    key = { idx, t -> "taste_${idx}_${t.id}" }
+                                ) { idx, track ->
+                                    LiquidGlassCard(
+                                        onClick = { onPlayQueue(tasteRecommendations.tracks, idx) },
+                                        modifier = Modifier.width(154.dp),
+                                        shape = RoundedCornerShape(16.dp)
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(124.dp)
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(Color.White.copy(alpha = 0.08f)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (!track.artworkUrl.isNullOrBlank()) {
+                                                    AsyncImage(
+                                                        model = track.artworkUrl,
+                                                        contentDescription = track.title,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.matchParentSize()
+                                                    )
+                                                } else {
+                                                    Icon(Icons.Rounded.Album, null, tint = Color.White)
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.height(8.dp))
+                                            Text(track.title, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                            Text(track.artist, color = VelvetColors.TextSecondary, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (tasteRecommendations.isLoading) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().padding(18.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = VelvetColors.GoldAccent, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1052,7 +1166,7 @@ fun SearchScreen(
                     item {
                         Text("Albums", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.results.albums) { col ->
+                            items(state.results.albums, key = { "album_${it.id}" }) { col ->
                                 CollectionCard(collection = col, onClick = { onOpenCollection(col) })
                             }
                         }
@@ -1063,7 +1177,7 @@ fun SearchScreen(
                     item {
                         Text("Artists", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.results.artists) { col ->
+                            items(state.results.artists, key = { "artist_${it.id}" }) { col ->
                                 CollectionCard(collection = col, onClick = { onOpenCollection(col) })
                             }
                         }
@@ -1074,7 +1188,7 @@ fun SearchScreen(
                     item {
                         Text("Playlists", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
                         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.results.playlists) { col ->
+                            items(state.results.playlists, key = { "pl_${it.id}" }) { col ->
                                 CollectionCard(collection = col, onClick = { onOpenCollection(col) })
                             }
                         }

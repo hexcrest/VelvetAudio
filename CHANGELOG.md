@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.2.0] - 2026-12-18
+
+### Added & Fixed
+- **Search `ALL` Tab Fixed (`InnerTubeParser`):**
+  - Updated `InnerTubeParser.parseSearchResults()` to parse modern `WEB_REMIX` `musicCardShelfRenderer` (Top Result hero cards) and `itemSectionRenderer` result lists alongside `musicShelfRenderer`, fixing empty Search `ALL` results while deduplicating items across `LazyColumn`/`LazyRow`.
+- **Two-Way YouTube Music Playlist Creation & Track Additions:**
+  - Wired `InnerTubeClient.addVideoToYouTubePlaylist()` (`browse/edit_playlist`) and added `createYouTubePlaylist()` (`playlist/create`) so signed-in users can add tracks directly to their real YouTube Music playlists (including Liked Music `VLLM`) and create synced playlists in both VelvetAudio and YouTube Music.
+- **Keep Screen Awake in Lyrics Mode Only:**
+  - Added `DisposableEffect(hostView)` inside `KineticLyricsView` setting `view.keepScreenOn = true` strictly while Lyrics Mode is open and restoring the normal screen timeout when switching back to Artwork or leaving Now Playing.
+- **Lyrics Sync Stability, Offset Adjuster & Desync Fixes:**
+  - Cancelled stale concurrent `lyricsJob` fetches in `MainViewModel` and prevented plain/unsynced fallback results from overwriting active synced lyrics a few seconds into playback.
+  - Added `pendingSeekTargetMs` buffering hold in `PlaybackController.seekTo()` so tapping a lyric line never bounces `positionMs` back to pre-seek buffer time.
+  - Added `[offset:+/-ms]` header parsing in `LrcParser`, rejected mismatched `Slowed`/`Remix`/`Live`/`Acoustic`/`Karaoke` versions in `LyricsQueryCleaner`, and added a live `-0.5s / Sync / +0.5s` per-track offset pill in `KineticLyricsView`.
+- **Personalized Music Taste Engine (`TasteRecommendationEngine`):**
+  - Added an on-device taste analyzer that studies liked songs, listening history, offline tracks, and YouTube Music activity to curate a **"For You • Velvet Taste"** shelf and one-tap **Taste Mix** right on the Home screen.
+
 ## [2.1.1] - 2026-12-18
 
 ### Fixed

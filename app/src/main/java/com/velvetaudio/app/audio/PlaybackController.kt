@@ -77,6 +77,8 @@ class PlaybackController @Inject constructor(
     private var fadeInJob: Job? = null
     private var retriedTrackId: String? = null
     private val shuffleHistory = ArrayDeque<Int>()
+    @Volatile private var pendingSeekTargetMs: Long = -1L
+    @Volatile private var pendingSeekUntilMs: Long = 0L
 
     init {
         connectService()
@@ -282,6 +284,8 @@ class PlaybackController @Inject constructor(
         val dur = _state.value.durationMs
         val maxPos = if (dur > 1000L) dur - 250L else Long.MAX_VALUE
         val clamped = positionMs.coerceIn(0L, maxPos)
+        pendingSeekTargetMs = clamped
+        pendingSeekUntilMs = System.currentTimeMillis() + 1600L
         if (mc != null) {
             mc.volume = 1f
             if (mc.playbackState == Player.STATE_IDLE && _state.value.currentTrack != null) {
@@ -401,6 +405,8 @@ class PlaybackController @Inject constructor(
         val st = _state.value
         val track = st.queue.getOrNull(index) ?: return
         crossfadeTriggeredForId = null
+        pendingSeekTargetMs = if (initialSeekMs > 0L) initialSeekMs else -1L
+        pendingSeekUntilMs = if (initialSeekMs > 0L) System.currentTimeMillis() + 2500L else 0L
 
         resolveJob?.cancel()
         resolveJob = scope.launch {
@@ -541,9 +547,22 @@ class PlaybackController @Inject constructor(
             while (isActive) {
                 val mc = controller
                 if (mc != null) {
-                    val pos = mc.currentPosition.coerceAtLeast(0L)
+                    val rawPos = mc.currentPosition.coerceAtLeast(0L)
+                    val now = System.currentTimeMillis()
+                    val pos = if (pendingSeekTargetMs >= 0L && now < pendingSeekUntilMs) {
+                        if (kotlin.math.abs(rawPos - pendingSeekTargetMs) <= 2200L) {
+                            pendingSeekTargetMs = -1L
+                            rawPos
+                        } else {
+                            pendingSeekTargetMs
+                        }
+                    } else {
+                        pendingSeekTargetMs = -1L
+                        rawPos
+                    }
                     val dur = mc.duration.coerceAtLeast(0L)
                     val resolvedDur = if (dur > 0) dur else (_state.value.currentTrack?.durationMs ?: 0L)
+                    val playingNow = mc.isPlaying || mc.playWhenReady
                     _state.update {
                         it.copy(
                             positionMs = pos,
@@ -554,7 +573,9 @@ class PlaybackController @Inject constructor(
                     _state.value.currentTrack?.let { tr ->
                         socialIntegrationsManager.onPlaybackProgress(tr, pos, resolvedDur, mc.isPlaying)
                     }
-                    checkAutoMixCrossfade(mc, pos, dur)
+                    if (playingNow) {
+                        checkAutoMixCrossfade(mc, pos, dur)
+                    }
                 }
                 delay(80L)
             }

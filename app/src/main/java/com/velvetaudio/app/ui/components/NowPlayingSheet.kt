@@ -128,6 +128,9 @@ fun NowPlayingScreen(
     onPlayQueueIndex: (Int) -> Unit,
     onRefreshLyrics: () -> Unit,
     onToggleTranslation: () -> Unit,
+    lyricsSyncOffsetMs: Long = 0L,
+    onAdjustLyricsOffset: (Long) -> Unit = {},
+    onResetLyricsOffset: () -> Unit = {},
     onApplyProfile: (IemProfile) -> Unit,
     onUpdateBand: (Int, Float?, Float?, Float?, Boolean?) -> Unit,
     onUpdateDspUtilities: (Float?, Boolean?, Float?, Float?, Boolean?, Boolean?) -> Unit,
@@ -299,6 +302,9 @@ fun NowPlayingScreen(
                                 onToggleTranslation = onToggleTranslation,
                                 onSeekTo = onSeekTo,
                                 onRefreshLyrics = onRefreshLyrics,
+                                syncOffsetMs = lyricsSyncOffsetMs,
+                                onAdjustSyncOffset = onAdjustLyricsOffset,
+                                onResetSyncOffset = onResetLyricsOffset,
                                 modifier = Modifier.weight(1f)
                             )
                         }

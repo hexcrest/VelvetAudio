@@ -30,6 +30,8 @@ import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository.SearchFi
 import com.velvetaudio.app.data.repository.DspProfileRepository
 import com.velvetaudio.app.data.repository.LibraryRepository
 import com.velvetaudio.app.data.repository.OfflineDownloadManager
+import com.velvetaudio.app.data.repository.TasteRecommendationEngine
+import com.velvetaudio.app.data.repository.TasteRecommendationsState
 import com.velvetaudio.app.domain.model.CollectionDetail
 import com.velvetaudio.app.domain.model.ConnectedAudioDevice
 import com.velvetaudio.app.domain.model.HomeSection
@@ -45,16 +47,21 @@ import com.velvetaudio.app.social.SpotifyImporter
 import com.velvetaudio.app.ui.theme.VelvetColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 data class ArtworkPaletteColors(
@@ -90,7 +97,8 @@ class MainViewModel @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val preferences: VelvetPreferences,
     private val listenTogetherManager: ListenTogetherManager,
-    private val spotifyImporter: SpotifyImporter
+    private val spotifyImporter: SpotifyImporter,
+    private val tasteEngine: TasteRecommendationEngine
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.state
@@ -165,6 +173,15 @@ class MainViewModel @Inject constructor(
     private val _lyricsLoading = MutableStateFlow(false)
     val lyricsLoading: StateFlow<Boolean> = _lyricsLoading.asStateFlow()
 
+    private val _lyricsSyncOffsetMs = MutableStateFlow(0L)
+    val lyricsSyncOffsetMs: StateFlow<Long> = _lyricsSyncOffsetMs.asStateFlow()
+    private val perTrackLyricsOffset = ConcurrentHashMap<String, Long>()
+    private var lyricsJob: Job? = null
+    private var tasteJob: Job? = null
+
+    private val _tasteRecommendations = MutableStateFlow(TasteRecommendationsState(isLoading = true))
+    val tasteRecommendations: StateFlow<TasteRecommendationsState> = _tasteRecommendations.asStateFlow()
+
     private val _paletteColors = MutableStateFlow(ArtworkPaletteColors())
     val paletteColors: StateFlow<ArtworkPaletteColors> = _paletteColors.asStateFlow()
 
@@ -186,6 +203,7 @@ class MainViewModel @Inject constructor(
         observeCurrentTrackForLyricsAndPalette()
         observeAuthSync()
         observePartyReactions()
+        observeTasteSignals()
     }
 
     private fun observePartyReactions() {
@@ -210,22 +228,25 @@ class MainViewModel @Inject constructor(
                 }
                 .collect { track ->
                     if (track == null) {
+                        lyricsJob?.cancel()
                         _lyricsState.value = null
+                        _lyricsSyncOffsetMs.value = 0L
                         _paletteColors.value = ArtworkPaletteColors()
                     } else {
+                        _lyricsSyncOffsetMs.value = perTrackLyricsOffset[track.id] ?: 0L
                         val existing = _lyricsState.value
                         if (existing == null || existing.trackId != track.id) {
                             _lyricsState.value = null
-                            launch { loadLyricsForTrack(track) }
+                            startLyricsLoad(track, forceRefresh = false)
                             launch { extractPaletteFromArtwork(track.artworkUrl) }
                         } else if (!existing.isSynced) {
                             // Metadata (artist / durationMs) was enriched after stream resolve: retry synced lyrics!
-                            launch { loadLyricsForTrack(track, forceRefresh = true) }
+                            startLyricsLoad(track, forceRefresh = true)
                         }
                     }
                 }
         }
-        // Also re-try synced lyrics once ExoPlayer reports real duration if initial fetch lacked duration and returned plain/null
+        // Re-verify lyrics once ExoPlayer reports real duration if initial lookup ran before duration was known
         viewModelScope.launch {
             playbackState
                 .map { it.currentTrack?.id to it.durationMs }
@@ -233,12 +254,42 @@ class MainViewModel @Inject constructor(
                 .collect { (trackId, durMs) ->
                     val track = playbackState.value.currentTrack
                     if (track != null && track.id == trackId && durMs > 5000L && track.durationMs == 0L) {
-                        val currentLyrics = _lyricsState.value
-                        if (currentLyrics == null || !currentLyrics.isSynced) {
-                            loadLyricsForTrack(track.copy(durationMs = durMs), forceRefresh = true)
-                        }
+                        startLyricsLoad(track.copy(durationMs = durMs), forceRefresh = true)
                     }
                 }
+        }
+    }
+
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun observeTasteSignals() {
+        viewModelScope.launch {
+            combine(likedTracks, recentlyPlayed, ytLibrary) { likes, recents, yt ->
+                Triple(likes.size, recents.firstOrNull()?.id, yt.likedSongs.size + yt.ytHistory.size)
+            }
+                .debounce(900L)
+                .distinctUntilChanged()
+                .collect {
+                    refreshTasteRecommendations()
+                }
+        }
+    }
+
+    fun refreshTasteRecommendations() {
+        tasteJob?.cancel()
+        tasteJob = viewModelScope.launch {
+            _tasteRecommendations.update { it.copy(isLoading = true) }
+            val result = runCatching {
+                tasteEngine.generateRecommendations(
+                    likedTracks = likedTracks.value,
+                    recentlyPlayed = recentlyPlayed.value,
+                    downloadedTracks = downloadedTracks.value,
+                    localTracks = localTracks.value,
+                    ytLibrary = ytLibrary.value
+                )
+            }.getOrElse {
+                TasteRecommendationsState(isLoading = false)
+            }
+            _tasteRecommendations.value = result
         }
     }
 
@@ -418,15 +469,79 @@ class MainViewModel @Inject constructor(
 
     fun createPlaylist(name: String, description: String = "") {
         viewModelScope.launch {
-            libraryRepository.createPlaylist(name, description)
-            showMessage("Created playlist \"$name\"")
+            var enrichedDesc = description.trim()
+            var createdOnYt = false
+            if (authState.value.isLoggedIn) {
+                val ytId = runCatching { ytRepository.createYouTubePlaylist(name, enrichedDesc) }.getOrNull()
+                if (!ytId.isNullOrBlank()) {
+                    createdOnYt = true
+                    enrichedDesc = if (enrichedDesc.isBlank()) "ytId:$ytId" else "$enrichedDesc\nytId:$ytId"
+                    syncYouTubeLibraryNow()
+                }
+            }
+            libraryRepository.createPlaylist(name, enrichedDesc)
+            showMessage(
+                if (createdOnYt) "Created \"$name\" in VelvetAudio & YouTube Music"
+                else "Created local playlist \"$name\""
+            )
         }
     }
 
     fun addTrackToPlaylist(playlistId: String, track: Track) {
         viewModelScope.launch {
             libraryRepository.addTrackToPlaylist(playlistId, track)
-            showMessage("Added to playlist")
+            val pl = playlists.value.firstOrNull { it.id == playlistId }
+            val embeddedYtId = pl?.description
+                ?.lines()
+                ?.firstOrNull { it.startsWith("ytId:") }
+                ?.removePrefix("ytId:")
+                ?.trim()
+                ?: ytLibrary.value.playlists.firstOrNull {
+                    pl != null && it.title.equals(pl.name, ignoreCase = true) && it.id != "VLLM"
+                }?.id
+
+            if (authState.value.isLoggedIn && !embeddedYtId.isNullOrBlank() &&
+                track.sourceType == com.velvetaudio.app.domain.model.AudioSourceType.YOUTUBE_MUSIC
+            ) {
+                val ytOk = runCatching { ytRepository.addTrackToYouTubePlaylist(embeddedYtId, track.id) }.getOrDefault(false)
+                if (ytOk) {
+                    showMessage("Added to \"${pl?.name ?: "Playlist"}\" (App & YouTube Music)")
+                    syncYouTubeLibraryNow()
+                    return@launch
+                }
+            }
+            showMessage("Added to playlist \"${pl?.name ?: "Playlist"}\"")
+        }
+    }
+
+    fun addTrackToYouTubePlaylist(ytPlaylist: MusicCollection, track: Track) {
+        viewModelScope.launch {
+            if (!authState.value.isLoggedIn) {
+                showMessage("Sign in to YouTube Music to add to YouTube playlists")
+                return@launch
+            }
+            if (track.sourceType != com.velvetaudio.app.domain.model.AudioSourceType.YOUTUBE_MUSIC) {
+                showMessage("YouTube Music playlists only support YouTube Music tracks")
+                return@launch
+            }
+            val ok = runCatching {
+                if (ytPlaylist.id == "VLLM") {
+                    if (!track.isLiked) libraryRepository.toggleLike(track)
+                    ytRepository.syncLikeToYouTube(track.id, true)
+                } else {
+                    ytRepository.addTrackToYouTubePlaylist(ytPlaylist.id, track.id)
+                }
+            }.getOrDefault(false)
+
+            if (ok) {
+                showMessage("Added \"${track.title}\" to YouTube Music playlist \"${ytPlaylist.title}\"")
+                syncYouTubeLibraryNow()
+                if (_selectedCollection.value?.collection?.id == ytPlaylist.id) {
+                    openCollection(ytPlaylist)
+                }
+            } else {
+                showMessage("Could not add to \"${ytPlaylist.title}\" on YouTube Music — check login session")
+            }
         }
     }
 
@@ -545,14 +660,39 @@ class MainViewModel @Inject constructor(
     // Lyrics
     fun refreshLyrics() {
         val track = playbackState.value.currentTrack ?: return
-        viewModelScope.launch { loadLyricsForTrack(track, forceRefresh = true) }
+        startLyricsLoad(track, forceRefresh = true)
+    }
+
+    fun adjustLyricsOffset(deltaMs: Long) {
+        val trackId = playbackState.value.currentTrack?.id ?: return
+        val updated = (_lyricsSyncOffsetMs.value + deltaMs).coerceIn(-15_000L, 15_000L)
+        perTrackLyricsOffset[trackId] = updated
+        _lyricsSyncOffsetMs.value = updated
+    }
+
+    fun resetLyricsOffset() {
+        val trackId = playbackState.value.currentTrack?.id ?: return
+        perTrackLyricsOffset.remove(trackId)
+        _lyricsSyncOffsetMs.value = 0L
+    }
+
+    private fun startLyricsLoad(track: Track, forceRefresh: Boolean) {
+        lyricsJob?.cancel()
+        lyricsJob = viewModelScope.launch {
+            loadLyricsForTrack(track, forceRefresh = forceRefresh)
+        }
     }
 
     private suspend fun loadLyricsForTrack(track: Track, forceRefresh: Boolean = false) {
         _lyricsLoading.value = true
         val res = lyricsRepository.getLyrics(track, forceRefresh = forceRefresh)
-        if (playbackState.value.currentTrack?.id == track.id) {
-            _lyricsState.value = res
+        if (playbackState.value.currentTrack?.id == track.id && res != null) {
+            val current = _lyricsState.value
+            // Never overwrite existing synced lyrics for the same track with plain/unsynced text
+            val keepCurrentSynced = current != null && current.trackId == track.id && current.isSynced && !res.isSynced
+            if (!keepCurrentSynced) {
+                _lyricsState.value = res
+            }
         }
         _lyricsLoading.value = false
     }

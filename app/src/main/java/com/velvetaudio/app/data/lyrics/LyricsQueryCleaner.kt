@@ -23,6 +23,10 @@ object LyricsQueryCleaner {
     private val ignoredArtistTokens = setOf(
         "topic", "vevo", "official", "music", "records", "record", "entertainment"
     )
+    private val versionMismatchKeywords = listOf(
+        "slowed", "reverb", "sped up", "nightcore", "8d", "karaoke",
+        "instrumental", "acoustic", "live", "remix", "cover", "tribute", "lofi"
+    )
 
     fun cleanTitle(raw: String): String {
         return raw
@@ -104,6 +108,15 @@ object LyricsQueryCleaner {
         val normTargetTitle = normalizeTitleForComparison(cleanTitle(targetTitle))
         val normCandTitle = normalizeTitleForComparison(cleanTitle(candidateTitle))
         if (normTargetTitle.isBlank() || normCandTitle.isBlank()) return -1
+
+        // Reject mismatched edits/versions (Slowed/Remix/Acoustic/Live/Instrumental) that desync lyrics
+        val lowerTarget = targetTitle.lowercase()
+        val lowerCand = candidateTitle.lowercase()
+        for (kw in versionMismatchKeywords) {
+            if (lowerCand.contains(kw) && !lowerTarget.contains(kw)) {
+                return -1
+            }
+        }
 
         // 1. Duration check (hard reject if both known and too far apart)
         var score = 0

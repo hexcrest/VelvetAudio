@@ -8,6 +8,7 @@ import java.util.zip.Inflater
 object LrcParser {
 
     private val lineTagRegex = Regex("""\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?]""")
+    private val offsetTagRegex = Regex("""^\[offset:\s*([+-]?\d+)\s*]$""", RegexOption.IGNORE_CASE)
     private val enhancedWordRegex = Regex("""<(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?>([^<]+)""")
     private val krcLineRegex = Regex("""^\[(\d+),(\d+)](.+)$""")
     private val krcWordRegex = Regex("""<(\d+),(\d+),\d+>([^<]*)""")
@@ -16,6 +17,14 @@ object LrcParser {
         lrcText: String,
         translationLrc: String? = null
     ): Pair<List<LyricLine>, Boolean> {
+        var globalOffsetMs = 0L
+        for (raw in lrcText.lines()) {
+            val match = offsetTagRegex.matchEntire(raw.trim())
+            if (match != null) {
+                globalOffsetMs = match.groupValues[1].toLongOrNull() ?: 0L
+                break
+            }
+        }
         val translationMap = mutableMapOf<Long, String>()
         if (!translationLrc.isNullOrBlank()) {
             for (raw in translationLrc.lines()) {
@@ -43,12 +52,15 @@ object LrcParser {
             val wordMatches = enhancedWordRegex.findAll(body).toList()
 
             for (tag in tags) {
-                val startMs = parseTimestampMs(tag)
+                val rawStartMs = parseTimestampMs(tag)
+                val startMs = (rawStartMs - globalOffsetMs).coerceAtLeast(0L)
                 val words = if (wordMatches.isNotEmpty()) {
                     hasWordTiming = true
                     wordMatches.mapIndexed { idx, wm ->
-                        val wStart = parseTimestampMs(wm)
-                        val nextStart = wordMatches.getOrNull(idx + 1)?.let(::parseTimestampMs) ?: (wStart + 550L)
+                        val wStart = (parseTimestampMs(wm) - globalOffsetMs).coerceAtLeast(startMs)
+                        val nextStart = wordMatches.getOrNull(idx + 1)
+                            ?.let { (parseTimestampMs(it) - globalOffsetMs).coerceAtLeast(wStart) }
+                            ?: (wStart + 550L)
                         LyricWord(
                             text = wm.groupValues[4],
                             startTimeMs = wStart,
@@ -64,8 +76,9 @@ object LrcParser {
                     body.replace(Regex("""<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>"""), "").trim()
                 }
                 if (cleanText.isNotBlank()) {
-                    val trans = translationMap[startMs]
-                        ?: translationMap.entries.firstOrNull { kotlin.math.abs(it.key - startMs) <= 400L }?.value
+                    val trans = translationMap[rawStartMs]
+                        ?: translationMap[startMs]
+                        ?: translationMap.entries.firstOrNull { kotlin.math.abs(it.key - rawStartMs) <= 400L }?.value
                     parsed.add(
                         LyricLine(
                             startTimeMs = startMs,
@@ -100,11 +113,17 @@ object LrcParser {
     fun parseKrc(krcText: String): Pair<List<LyricLine>, Boolean> {
         val lines = mutableListOf<LyricLine>()
         var hasWordTiming = false
+        var globalOffsetMs = 0L
 
         for (raw in krcText.lines()) {
             val trimmed = raw.trim()
+            val offsetMatch = offsetTagRegex.matchEntire(trimmed)
+            if (offsetMatch != null) {
+                globalOffsetMs = offsetMatch.groupValues[1].toLongOrNull() ?: 0L
+                continue
+            }
             val match = krcLineRegex.matchEntire(trimmed) ?: continue
-            val lineStart = match.groupValues[1].toLongOrNull() ?: continue
+            val lineStart = ((match.groupValues[1].toLongOrNull() ?: continue) - globalOffsetMs).coerceAtLeast(0L)
             val lineDur = match.groupValues[2].toLongOrNull() ?: 4000L
             val body = match.groupValues[3]
 

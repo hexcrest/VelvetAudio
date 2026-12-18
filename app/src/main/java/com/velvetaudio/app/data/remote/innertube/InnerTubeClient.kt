@@ -165,7 +165,36 @@ class InnerTubeClient @Inject constructor(
                 }
             }
         }
-        return postEndpoint("browse/edit_playlist", body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION, visitorData = visitor) != null
+        val resp = postEndpoint(
+            "browse/edit_playlist",
+            body,
+            clientNameHeader = "67",
+            clientVersion = WEB_REMIX_VERSION,
+            visitorData = visitor
+        ) ?: return false
+        val status = resp["status"]?.jsonPrimitive?.contentOrNull
+        return status == null || !status.equals("STATUS_FAILED", ignoreCase = true)
+    }
+
+    suspend fun createYouTubePlaylist(title: String, description: String = ""): String? {
+        val auth = preferences.authState.first()
+        if (!auth.isLoggedIn) return null
+        val visitor = ensureVisitorData()
+        val body = buildJsonObject {
+            put("context", webRemixContext(visitor))
+            put("title", title.trim().ifBlank { "Untitled Playlist" })
+            if (description.isNotBlank()) put("description", description.trim())
+            put("privacyStatus", "PRIVATE")
+        }
+        val resp = postEndpoint(
+            "playlist/create",
+            body,
+            clientNameHeader = "67",
+            clientVersion = WEB_REMIX_VERSION,
+            visitorData = visitor
+        ) ?: return null
+        val id = resp["playlistId"]?.jsonPrimitive?.contentOrNull ?: return null
+        return if (id.startsWith("VL")) id else "VL$id"
     }
 
     suspend fun resolveAudioStream(videoId: String): ResolvedStream? {

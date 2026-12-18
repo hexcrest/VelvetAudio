@@ -21,10 +21,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
@@ -53,7 +56,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.velvetaudio.app.data.local.db.PlaylistEntity
@@ -154,6 +159,8 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
     val authState by viewModel.authState.collectAsState()
     val lyrics by viewModel.lyricsState.collectAsState()
     val lyricsLoading by viewModel.lyricsLoading.collectAsState()
+    val lyricsSyncOffsetMs by viewModel.lyricsSyncOffsetMs.collectAsState()
+    val tasteRecommendations by viewModel.tasteRecommendations.collectAsState()
     val paletteColors by viewModel.paletteColors.collectAsState()
 
     val likedTracks by viewModel.likedTracks.collectAsState()
@@ -210,6 +217,7 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
                     0 -> HomeScreen(
                         sections = homeSections,
                         recentlyPlayed = recentlyPlayed,
+                        tasteRecommendations = tasteRecommendations,
                         isLoading = homeLoading,
                         activeTrackId = playbackState.currentTrack?.id,
                         connectedDevice = connectedDevice,
@@ -217,6 +225,7 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
                         listenTogetherState = listenTogetherState,
                         downloadProgress = downloadProgress,
                         onRefresh = viewModel::refreshHome,
+                        onRefreshTaste = viewModel::refreshTasteRecommendations,
                         onPlayTrack = viewModel::playTrack,
                         onPlayQueue = viewModel::playQueue,
                         onOpenCollection = viewModel::openCollection,
@@ -441,6 +450,9 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
                 onPlayQueueIndex = { idx -> viewModel.playQueue(playbackState.queue, idx) },
                 onRefreshLyrics = viewModel::refreshLyrics,
                 onToggleTranslation = { viewModel.setShowLyricsTranslation(!playbackPrefs.showLyricsTranslation) },
+                lyricsSyncOffsetMs = lyricsSyncOffsetMs,
+                onAdjustLyricsOffset = viewModel::adjustLyricsOffset,
+                onResetLyricsOffset = viewModel::resetLyricsOffset,
                 onApplyProfile = viewModel::applyIemProfile,
                 onUpdateBand = viewModel::updatePeqBand,
                 onUpdateDspUtilities = viewModel::updateDspUtilities,
@@ -542,14 +554,46 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
     }
 
     trackForPlaylistDialog?.let { targetTrack ->
+        var newPlaylistName by remember(targetTrack.id) { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = { trackForPlaylistDialog = null },
             title = { Text("Add to Playlist") },
             text = {
-                Column {
-                    if (playlists.isEmpty()) {
-                        Text("No playlists yet. Create one in Library first.")
-                    } else {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.foundation.rememberScrollState().let { scroll ->
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 380.dp)
+                            .verticalScroll(scroll)
+                    },
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (authState.isLoggedIn && ytLibrary.playlists.isNotEmpty()) {
+                        Text(
+                            text = "YouTube Music Playlists (Cloud Synced)",
+                            color = VelvetColors.LosslessEmerald,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        ytLibrary.playlists.forEach { ytPl ->
+                            TextButton(
+                                onClick = {
+                                    viewModel.addTrackToYouTubePlaylist(ytPl, targetTrack)
+                                    trackForPlaylistDialog = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(ytPl.title, color = Color.White, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                    if (playlists.isNotEmpty()) {
+                        Text(
+                            text = "App Playlists",
+                            color = VelvetColors.GoldAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                         playlists.forEach { pl ->
                             TextButton(
                                 onClick = {
@@ -558,9 +602,35 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(pl.name, color = Color.White)
+                                Text(pl.name, color = Color.White, modifier = Modifier.fillMaxWidth())
                             }
                         }
+                    }
+                    if ((!authState.isLoggedIn || ytLibrary.playlists.isEmpty()) && playlists.isEmpty()) {
+                        Text("No playlists yet. Create one below.")
+                    }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = newPlaylistName,
+                        onValueChange = { newPlaylistName = it },
+                        label = {
+                            Text(
+                                if (authState.isLoggedIn) "New Playlist (App + YouTube Music)"
+                                else "New Local Playlist"
+                            )
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TextButton(
+                        onClick = {
+                            if (newPlaylistName.isNotBlank()) {
+                                viewModel.createPlaylist(newPlaylistName)
+                                newPlaylistName = ""
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("+ Create Playlist", color = VelvetColors.Magenta, fontWeight = FontWeight.Bold)
                     }
                 }
             },

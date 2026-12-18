@@ -185,6 +185,15 @@ class YouTubeMusicRepository @Inject constructor(
         return client.setLikeStatus(videoId, liked)
     }
 
+    suspend fun addTrackToYouTubePlaylist(playlistId: String, videoId: String): Boolean {
+        if (playlistId == "VLLM") return client.setLikeStatus(videoId, true)
+        return client.addVideoToYouTubePlaylist(playlistId, videoId)
+    }
+
+    suspend fun createYouTubePlaylist(title: String, description: String = ""): String? {
+        return client.createYouTubePlaylist(title, description)
+    }
+
     fun invalidateStreamCache(videoId: String) {
         streamCache.remove(videoId)
     }

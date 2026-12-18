@@ -39,7 +39,8 @@ VelvetAudio is strictly transparent about your audio signal path:
 - **Full Library & Discovery:** Home feed with continuation pagination, Explore (**New Releases**, **Charts**, **Moods & Genres**), Personalized Radio (`RDAMVM...`), Collection & Artist pages, and filtered Search (**All**, **Songs**, **Albums**, **Artists**, **Playlists**).
 - **Complete YouTube Music Sync:** Sign in via an embedded 2FA/Passkey-compatible WebView (`SAPISIDHASH` + `visitorData`) to pull **all** your YT Music playlists, Liked Music (`VLLM`), Saved Albums, Subscribed Artists, and YouTube History — plus two-way Like sync and Guest Mode.
 - **Per-Network Stream Selection:** Separate quality caps for **Wi-Fi** and **Mobile Data** (`Auto Highest`, `High`, `Normal`, `Data Saver`), preferring `Opus 774` / `AAC 141` (256 kbps Premium) → `Opus 251` → `M4A 140` while avoiding 48/64 kbps unless Data Saver is chosen.
-- **Spotify Playlist Importer:** Paste any public Spotify playlist URL to match and import its tracks into VelvetAudio.
+- **Spotify Playlist Importer & YouTube Sync:** Paste any public Spotify playlist URL to import tracks into VelvetAudio, and add or create playlists synced directly to your YouTube Music account when signed in.
+- **Velvet Taste AI & In-App Self-Updater:** On-device listening taste analyzer (**For You • Velvet Taste** mixes) plus built-in **Check for Updates** from GitHub Releases with SHA-256 verification and one-tap APK installation.
 - **Offline Downloads:** Saves audio streams, high-res cover artwork, and sidecar `.lrc` lyrics locally for seamless offline playback.
 
 ### Listen Together & Social Integrations
@@ -80,7 +81,7 @@ VelvetAudio is strictly transparent about your audio signal path:
   - **Word-by-Word Karaoke Glow:** Uses `BlendMode.SrcIn` horizontal linear gradient masking to sweep words smoothly from translucent white (`35%`) to luminous white (`100%`) with album-colored halo glow (plus smooth line-sweep shimmer fallback for standard `.lrc`).
   - **Spring-Physics Scroll & Depth-of-Field:** Damped spring (`Spring.DampingRatioLowBouncy`, `Spring.StiffnessLow`) centers active lyrics in the upper-middle focal area (`1.06f` scale) while stepping down inactive opacity (`0.35f` → `0.15f`) and applying progressive `Modifier.blur()` (`2.dp` → `6.dp` on Android 12+).
   - **Bouncing Interlude Dots:** Displays 3 sequential pulsing dots (`• • •`) during instrumental breaks longer than 4 seconds.
-  - **Tap-to-Seek & Smart Scroll Pause:** Tapping any line triggers haptic feedback and seeks immediately; manual scrolling pauses auto-scroll for 3 seconds and clears blur.
+  - **Tap-to-Seek, Per-Song Provider Picker & Awake Mode:** Tapping any line seeks cleanly; tap `Lyrics • Source ▾` to choose between LRCLIB, NetEase, KuGou, YouTube Music, Genius, or Local `.lrc` per song, nudge `-0.5s / +0.5s` sync offset, and keep the screen awake exclusively while Lyrics Mode is open.
 
 ---
 

@@ -5,6 +5,7 @@ import com.velvetaudio.app.data.lyrics.LrcParser
 import com.velvetaudio.app.data.lyrics.LrclibLyricsProvider
 import com.velvetaudio.app.data.lyrics.LyricsQueryCleaner
 import com.velvetaudio.app.data.remote.innertube.InnerTubeParser
+import com.velvetaudio.app.data.repository.AppUpdateManager
 import com.velvetaudio.app.domain.model.LyricLine
 import com.velvetaudio.app.domain.model.Track
 import com.velvetaudio.app.ui.components.synthesizeWordTimings
@@ -114,6 +115,10 @@ class LyricsVerifyTest {
 
         val (offsetLines, _) = LrcParser.parseLrc("[offset:1500]\n[00:10.00]Line one\n[00:15.00]Line two")
         assert(offsetLines[0].startTimeMs == 8_500L && offsetLines[1].startTimeMs == 13_500L)
+
+        assert(AppUpdateManager.isRemoteVersionNewer("v2.4.0", "2.3.0"))
+        assert(!AppUpdateManager.isRemoteVersionNewer("v2.4.0", "2.4.0"))
+        assert(!AppUpdateManager.isRemoteVersionNewer("2.2.0", "2.4.0"))
     }
 
     @Test

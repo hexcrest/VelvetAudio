@@ -28,6 +28,8 @@ import com.velvetaudio.app.data.lyrics.LyricsRepository
 import com.velvetaudio.app.data.remote.innertube.YouTubeLibraryBundle
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository.SearchFilter
+import com.velvetaudio.app.data.repository.AppUpdateManager
+import com.velvetaudio.app.data.repository.AppUpdateState
 import com.velvetaudio.app.data.repository.DspProfileRepository
 import com.velvetaudio.app.data.repository.LibraryRepository
 import com.velvetaudio.app.data.repository.OfflineDownloadManager
@@ -99,10 +101,12 @@ class MainViewModel @Inject constructor(
     private val preferences: VelvetPreferences,
     private val listenTogetherManager: ListenTogetherManager,
     private val spotifyImporter: SpotifyImporter,
-    private val tasteEngine: TasteRecommendationEngine
+    private val tasteEngine: TasteRecommendationEngine,
+    private val appUpdateManager: AppUpdateManager
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.state
+    val appUpdateState: StateFlow<AppUpdateState> = appUpdateManager.state
 
     val connectedDevice: StateFlow<ConnectedAudioDevice> = audioDeviceMonitor.connectedDevice
     val availableOutputs: StateFlow<List<ConnectedAudioDevice>> = audioDeviceMonitor.availableOutputs
@@ -212,7 +216,13 @@ class MainViewModel @Inject constructor(
         observeAuthSync()
         observePartyReactions()
         observeTasteSignals()
+        appUpdateManager.checkForUpdates(silent = true)
     }
+
+    fun checkForUpdates() = appUpdateManager.checkForUpdates(silent = false)
+    fun downloadAndInstallUpdate() = appUpdateManager.downloadAndInstallUpdate()
+    fun installDownloadedUpdate() = appUpdateManager.installDownloadedApk()
+    fun dismissUpdateBanner() = appUpdateManager.dismissBanner()
 
     private fun observePartyReactions() {
         viewModelScope.launch {

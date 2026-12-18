@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.4.0] - 2026-12-18
+
+### Added
+- **In-App GitHub Updater ("Check for Updates"):**
+  - Added `AppUpdateManager` to check `hexcrest/VelvetAudio` GitHub Releases automatically at startup and manually via **Settings → About & App Updates → Check for Updates**.
+  - Displays version comparison, release notes, APK file size, live streaming download progress, automatic SHA-256 verification against `.sha256`, `FileProvider` package installation, and `REQUEST_INSTALL_PACKAGES` permission handling, plus a dismissible **Update Available** card on the Home screen.
+
 ## [2.3.0] - 2026-12-18
 
 ### Added

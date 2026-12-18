@@ -52,6 +52,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -81,6 +82,7 @@ import com.velvetaudio.app.data.local.AuthState
 import com.velvetaudio.app.data.local.db.PlaylistEntity
 import com.velvetaudio.app.data.remote.innertube.YouTubeLibraryBundle
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository.SearchFilter
+import com.velvetaudio.app.data.repository.AppUpdateState
 import com.velvetaudio.app.data.repository.TasteRecommendationsState
 import com.velvetaudio.app.domain.model.CollectionDetail
 import com.velvetaudio.app.domain.model.ConnectedAudioDevice
@@ -104,6 +106,7 @@ fun HomeScreen(
     sections: List<HomeSection>,
     recentlyPlayed: List<Track>,
     tasteRecommendations: TasteRecommendationsState,
+    appUpdateState: AppUpdateState = AppUpdateState(),
     isLoading: Boolean,
     activeTrackId: String?,
     connectedDevice: ConnectedAudioDevice,
@@ -112,6 +115,8 @@ fun HomeScreen(
     downloadProgress: Map<String, Float>,
     onRefresh: () -> Unit,
     onRefreshTaste: () -> Unit,
+    onUpdateAppNow: () -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
     onPlayTrack: (Track) -> Unit,
     onPlayQueue: (List<Track>, Int) -> Unit,
     onOpenCollection: (MusicCollection) -> Unit,
@@ -191,6 +196,71 @@ fun HomeScreen(
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color.White)
+                    }
+                }
+            }
+        }
+
+        if (appUpdateState.updateAvailable && !appUpdateState.bannerDismissed) {
+            item {
+                LiquidGlassSurface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    tint = VelvetColors.LosslessEmerald.copy(alpha = 0.16f)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                Text(
+                                    "Update Available • v${appUpdateState.latestVersion}",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 14.sp
+                                )
+                                Text(
+                                    text = if (appUpdateState.statusMessage.isNotBlank()) appUpdateState.statusMessage
+                                    else "New GitHub release ready to download & install",
+                                    color = VelvetColors.TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TextButton(onClick = onDismissUpdateBanner) {
+                                    Text("Later", color = VelvetColors.TextSecondary, fontSize = 12.sp)
+                                }
+                                Button(
+                                    onClick = onUpdateAppNow,
+                                    enabled = !appUpdateState.isDownloading,
+                                    colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.LosslessEmerald)
+                                ) {
+                                    Text(
+                                        when {
+                                            appUpdateState.isDownloading -> "${(appUpdateState.downloadProgress * 100).toInt()}%"
+                                            appUpdateState.downloadedApkPath != null -> "Install"
+                                            else -> "Update"
+                                        },
+                                        color = Color.Black,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        if (appUpdateState.isDownloading) {
+                            LinearProgressIndicator(
+                                progress = { appUpdateState.downloadProgress },
+                                color = VelvetColors.LosslessEmerald,
+                                trackColor = Color.White.copy(alpha = 0.12f),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }

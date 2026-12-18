@@ -163,6 +163,7 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
     val selectedLyricsProvider by viewModel.selectedLyricsProvider.collectAsState()
     val lyricsSyncOffsetMs by viewModel.lyricsSyncOffsetMs.collectAsState()
     val tasteRecommendations by viewModel.tasteRecommendations.collectAsState()
+    val appUpdateState by viewModel.appUpdateState.collectAsState()
     val paletteColors by viewModel.paletteColors.collectAsState()
 
     val likedTracks by viewModel.likedTracks.collectAsState()
@@ -220,6 +221,7 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
                         sections = homeSections,
                         recentlyPlayed = recentlyPlayed,
                         tasteRecommendations = tasteRecommendations,
+                        appUpdateState = appUpdateState,
                         isLoading = homeLoading,
                         activeTrackId = playbackState.currentTrack?.id,
                         connectedDevice = connectedDevice,
@@ -228,6 +230,11 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
                         downloadProgress = downloadProgress,
                         onRefresh = viewModel::refreshHome,
                         onRefreshTaste = viewModel::refreshTasteRecommendations,
+                        onUpdateAppNow = {
+                            if (appUpdateState.downloadedApkPath != null) viewModel.installDownloadedUpdate()
+                            else viewModel.downloadAndInstallUpdate()
+                        },
+                        onDismissUpdateBanner = viewModel::dismissUpdateBanner,
                         onPlayTrack = viewModel::playTrack,
                         onPlayQueue = viewModel::playQueue,
                         onOpenCollection = viewModel::openCollection,
@@ -486,6 +493,10 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
                 listenTogetherSettings = listenTogetherSettings,
                 proxySettings = proxySettings,
                 spotifyImporting = spotifyImporting,
+                appUpdateState = appUpdateState,
+                onCheckForUpdates = viewModel::checkForUpdates,
+                onDownloadAndInstallUpdate = viewModel::downloadAndInstallUpdate,
+                onInstallDownloadedApk = viewModel::installDownloadedUpdate,
                 onBack = { showSettings = false },
                 onOpenLogin = { showLogin = true },
                 onSignOut = viewModel::signOutYouTube,

@@ -1,5 +1,7 @@
 package com.velvetaudio.app.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Groups
@@ -31,7 +34,9 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -40,6 +45,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -57,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -71,6 +78,7 @@ import com.velvetaudio.app.data.local.ListenTogetherSettings
 import com.velvetaudio.app.data.local.PlaybackPreferences
 import com.velvetaudio.app.data.local.ProxySettings
 import com.velvetaudio.app.data.local.SocialIntegrationsState
+import com.velvetaudio.app.data.repository.AppUpdateState
 import com.velvetaudio.app.ui.theme.LiquidGlassSurface
 import com.velvetaudio.app.ui.theme.LocalCanvasColor
 import com.velvetaudio.app.ui.theme.VelvetColors
@@ -84,6 +92,10 @@ fun BitChordSettingsScreen(
     listenTogetherSettings: ListenTogetherSettings,
     proxySettings: ProxySettings,
     spotifyImporting: Boolean,
+    appUpdateState: AppUpdateState = AppUpdateState(),
+    onCheckForUpdates: () -> Unit = {},
+    onDownloadAndInstallUpdate: () -> Unit = {},
+    onInstallDownloadedApk: () -> Unit = {},
     onBack: () -> Unit,
     onOpenLogin: () -> Unit,
     onSignOut: () -> Unit,
@@ -100,6 +112,7 @@ fun BitChordSettingsScreen(
     onUpdateProxy: (ProxySettings) -> Unit
 ) {
     var spotifyUrl by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -538,19 +551,140 @@ fun BitChordSettingsScreen(
                 }
             }
 
-            // 8. About
+            // 8. About & In-App GitHub Updater
             item {
-                SettingsSectionHeader(Icons.Rounded.Info, "About VelvetAudio", Color.White)
+                SettingsSectionHeader(Icons.Rounded.Info, "About & App Updates", Color.White)
                 Spacer(modifier = Modifier.height(8.dp))
                 LiquidGlassSurface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
-                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("VelvetAudio v${BuildConfig.VERSION_NAME}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "VelvetAudio v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp
+                        )
                         Text("Package: ${BuildConfig.APPLICATION_ID}", color = VelvetColors.TextSecondary, fontSize = 12.sp)
                         Text(
                             "Engine: Media3 1.5.1 Float PCM + 64-bit Biquad PEQ + InnerTube + 6-Source Synced Lyrics + Listen Together",
                             color = VelvetColors.TextSecondary,
                             fontSize = 12.sp
                         )
+
+                        HorizontalDivider(color = VelvetColors.GlassBorder)
+
+                        Button(
+                            onClick = onCheckForUpdates,
+                            enabled = !appUpdateState.isChecking && !appUpdateState.isDownloading,
+                            colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Indigo),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            if (appUpdateState.isChecking) {
+                                CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
+                            } else {
+                                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                if (appUpdateState.isChecking) "Checking GitHub Releases..." else "Check for Updates",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (appUpdateState.statusMessage.isNotBlank()) {
+                            Text(
+                                text = appUpdateState.statusMessage,
+                                color = if (appUpdateState.updateAvailable) VelvetColors.LosslessEmerald else VelvetColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+
+                        appUpdateState.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+                            Text(text = err, color = Color(0xFFFCA5A5), fontSize = 12.sp)
+                        }
+
+                        if (appUpdateState.updateAvailable) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = VelvetColors.LosslessEmerald.copy(alpha = 0.14f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.SystemUpdate, null, tint = VelvetColors.LosslessEmerald, modifier = Modifier.size(20.dp))
+                                        val sizeMb = if (appUpdateState.apkSizeBytes > 0L) {
+                                            String.format("%.1f MB", appUpdateState.apkSizeBytes / (1024f * 1024f))
+                                        } else ""
+                                        Text(
+                                            text = "v${appUpdateState.latestVersion}${if (sizeMb.isNotBlank()) " • $sizeMb" else ""}",
+                                            color = Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                    }
+
+                                    if (appUpdateState.releaseNotes.isNotBlank()) {
+                                        Text(
+                                            text = appUpdateState.releaseNotes.take(420),
+                                            color = VelvetColors.TextSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+
+                                    if (appUpdateState.isDownloading) {
+                                        LinearProgressIndicator(
+                                            progress = { appUpdateState.downloadProgress },
+                                            color = VelvetColors.LosslessEmerald,
+                                            trackColor = Color.White.copy(alpha = 0.12f),
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+
+                                    val actionLabel = when {
+                                        appUpdateState.isDownloading ->
+                                            "Downloading ${(appUpdateState.downloadProgress * 100).toInt()}%..."
+                                        appUpdateState.needsInstallPermission ->
+                                            "Permission Granted? Install Now"
+                                        appUpdateState.downloadedApkPath != null ->
+                                            "Install v${appUpdateState.latestVersion} Now"
+                                        else ->
+                                            "Download & Install v${appUpdateState.latestVersion}"
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            if (appUpdateState.downloadedApkPath != null) onInstallDownloadedApk()
+                                            else onDownloadAndInstallUpdate()
+                                        },
+                                        enabled = !appUpdateState.isDownloading,
+                                        colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Magenta),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Rounded.Download, null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(actionLabel, fontWeight = FontWeight.Bold)
+                                    }
+
+                                    if (appUpdateState.releaseHtmlUrl.isNotBlank()) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                runCatching {
+                                                    context.startActivity(
+                                                        Intent(Intent.ACTION_VIEW, Uri.parse(appUpdateState.releaseHtmlUrl))
+                                                    )
+                                                }
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Open Release on GitHub", color = Color.White, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

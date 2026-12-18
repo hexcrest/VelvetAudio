@@ -1,0 +1,31 @@
+# Gradle & Build outputs
+.gradle/
+.kotlin/
+build/
+app/build/
+*/build/
+captures/
+
+# Local & IDE config
+local.properties
+*.iml
+.idea/
+.DS_Store
+Thumbs.db
+
+# Keystores & Signing Secrets (NEVER commit release keys)
+*.jks
+*.keystore
+keystore.properties
+
+# Native / C++
+.cxx/
+.externalNativeBuild/
+
+# Android Studio / Profiler / Logs
+*.apk
+*.ap_
+*.aab
+*.dex
+*.log
+hs_err_pid*

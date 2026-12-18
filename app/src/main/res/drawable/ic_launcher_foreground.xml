@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle white/gold outer acoustic accent ring -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M54,23.5 A30.5,30.5 0 1,1 53.99,23.5 Z"
+        android:strokeAlpha="0.85"
+        android:strokeWidth="1.25">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="78"
+                android:endY="78"
+                android:startX="30"
+                android:startY="30"
+                android:type="linear">
+                <item android:color="#FFFDF7" android:offset="0.0" />
+                <item android:color="#FDE68A" android:offset="0.45" />
+                <item android:color="#F59E0B" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle inner halo ring -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M54,27.5 A26.5,26.5 0 1,1 53.99,27.5 Z"
+        android:strokeAlpha="0.22"
+        android:strokeColor="#FF2D55"
+        android:strokeWidth="0.9" />
+
+    <!-- Symmetric audiophile waveform bars (left & right) -->
+    <path
+        android:pathData="M31,50 L31,58 M36,44 L36,64 M72,44 L72,64 M77,50 L77,58"
+        android:strokeAlpha="0.82"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="78"
+                android:endY="64"
+                android:startX="30"
+                android:startY="44"
+                android:type="linear">
+                <item android:color="#FF2D55" android:offset="0.0" />
+                <item android:color="#C026D3" android:offset="0.5" />
+                <item android:color="#7C3AED" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Luminous dual-beam note emblem (#FF2D55 -> #7C3AED) -->
+    <path android:pathData="M45.5,63.2 C45.5,66.6 42.6,69.2 39.2,69.2 C35.8,69.2 33.4,66.9 33.4,63.7 C33.4,60.3 36.2,57.7 39.8,57.7 C41.2,57.7 42.4,58.1 43.3,58.7 L43.3,39.2 C43.3,37.8 44.3,36.6 45.7,36.3 L66.3,32.2 C67.9,31.9 69.4,33.1 69.4,34.7 L69.4,57.2 C69.4,60.6 66.5,63.2 63.1,63.2 C59.7,63.2 57.3,60.9 57.3,57.7 C57.3,54.3 60.1,51.7 63.7,51.7 C65.1,51.7 66.3,52.1 67.2,52.7 L67.2,40.4 L45.5,44.7 L45.5,63.2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="70"
+                android:endY="70"
+                android:startX="34"
+                android:startY="32"
+                android:type="linear">
+                <item android:color="#FF2D55" android:offset="0.0" />
+                <item android:color="#D946EF" android:offset="0.52" />
+                <item android:color="#7C3AED" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Second inner beam highlight for dual-beam note crispness -->
+    <path
+        android:pathData="M45.5,47.5 L67.2,43.2"
+        android:strokeAlpha="0.95"
+        android:strokeColor="#FFF7ED"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.6" />
+
+    <!-- Fine gold note specular accent -->
+    <path
+        android:fillColor="#FDE68A"
+        android:fillAlpha="0.9"
+        android:pathData="M37.8,61.6 A1.6,1.6 0 1,1 37.79,61.6 Z M61.7,55.6 A1.6,1.6 0 1,1 61.69,55.6 Z" />
+</vector>

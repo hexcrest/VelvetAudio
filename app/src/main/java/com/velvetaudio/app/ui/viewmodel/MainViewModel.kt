@@ -1,0 +1,502 @@
+package com.velvetaudio.app.ui.viewmodel
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.palette.graphics.Palette
+import coil.ImageLoader
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import com.velvetaudio.app.audio.AudioDeviceMonitor
+import com.velvetaudio.app.audio.PlaybackController
+import com.velvetaudio.app.audio.PlaybackUiState
+import com.velvetaudio.app.data.local.AuthState
+import com.velvetaudio.app.data.local.DspSettingsState
+import com.velvetaudio.app.data.local.PlaybackPreferences
+import com.velvetaudio.app.data.local.VelvetPreferences
+import com.velvetaudio.app.data.local.db.PlaylistEntity
+import com.velvetaudio.app.data.lyrics.LyricsRepository
+import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository
+import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository.SearchFilter
+import com.velvetaudio.app.data.repository.DspProfileRepository
+import com.velvetaudio.app.data.repository.LibraryRepository
+import com.velvetaudio.app.data.repository.OfflineDownloadManager
+import com.velvetaudio.app.domain.model.CollectionDetail
+import com.velvetaudio.app.domain.model.ConnectedAudioDevice
+import com.velvetaudio.app.domain.model.HomeSection
+import com.velvetaudio.app.domain.model.IemProfile
+import com.velvetaudio.app.domain.model.LyricsResult
+import com.velvetaudio.app.domain.model.MusicCollection
+import com.velvetaudio.app.domain.model.SearchResults
+import com.velvetaudio.app.domain.model.Track
+import com.velvetaudio.app.ui.theme.VelvetColors
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+data class ArtworkPaletteColors(
+    val primary: Color = VelvetColors.Magenta,
+    val secondary: Color = VelvetColors.Indigo,
+    val tertiary: Color = Color(0xFF1E1B4B)
+)
+
+data class ExploreUiState(
+    val newReleases: List<HomeSection> = emptyList(),
+    val charts: List<HomeSection> = emptyList(),
+    val moodsAndGenres: List<HomeSection> = emptyList(),
+    val isLoading: Boolean = false
+)
+
+data class SearchUiState(
+    val query: String = "",
+    val filter: SearchFilter = SearchFilter.ALL,
+    val results: SearchResults = SearchResults(),
+    val isSearching: Boolean = false,
+    val hasSearched: Boolean = false
+)
+
+@HiltViewModel
+class MainViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val ytRepository: YouTubeMusicRepository,
+    private val libraryRepository: LibraryRepository,
+    private val downloadManager: OfflineDownloadManager,
+    private val playbackController: PlaybackController,
+    private val audioDeviceMonitor: AudioDeviceMonitor,
+    private val dspProfileRepository: DspProfileRepository,
+    private val lyricsRepository: LyricsRepository,
+    private val preferences: VelvetPreferences
+) : ViewModel() {
+
+    val playbackState: StateFlow<PlaybackUiState> = playbackController.state
+
+    val connectedDevice: StateFlow<ConnectedAudioDevice> = audioDeviceMonitor.connectedDevice
+    val availableOutputs: StateFlow<List<ConnectedAudioDevice>> = audioDeviceMonitor.availableOutputs
+
+    val dspSettings: StateFlow<DspSettingsState> = dspProfileRepository.dspSettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DspSettingsState())
+
+    val iemProfiles: StateFlow<List<IemProfile>> = dspProfileRepository.profiles
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playbackPrefs: StateFlow<PlaybackPreferences> = preferences.playbackPreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlaybackPreferences())
+
+    val authState: StateFlow<AuthState> = preferences.authState
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AuthState())
+
+    val likedTracks: StateFlow<List<Track>> = libraryRepository.likedTracks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentlyPlayed: StateFlow<List<Track>> = libraryRepository.recentlyPlayed
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloadedTracks: StateFlow<List<Track>> = libraryRepository.downloadedTracks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val localTracks: StateFlow<List<Track>> = libraryRepository.localTracks
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val playlists: StateFlow<List<PlaylistEntity>> = libraryRepository.playlists
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val downloadProgress: StateFlow<Map<String, Float>> = downloadManager.downloadProgress
+
+    private val _homeSections = MutableStateFlow<List<HomeSection>>(emptyList())
+    val homeSections: StateFlow<List<HomeSection>> = _homeSections.asStateFlow()
+
+    private val _homeLoading = MutableStateFlow(false)
+    val homeLoading: StateFlow<Boolean> = _homeLoading.asStateFlow()
+
+    private val _exploreState = MutableStateFlow(ExploreUiState())
+    val exploreState: StateFlow<ExploreUiState> = _exploreState.asStateFlow()
+
+    private val _searchState = MutableStateFlow(SearchUiState())
+    val searchState: StateFlow<SearchUiState> = _searchState.asStateFlow()
+
+    private val _selectedCollection = MutableStateFlow<CollectionDetail?>(null)
+    val selectedCollection: StateFlow<CollectionDetail?> = _selectedCollection.asStateFlow()
+
+    private val _collectionLoading = MutableStateFlow(false)
+    val collectionLoading: StateFlow<Boolean> = _collectionLoading.asStateFlow()
+
+    private val _lyricsState = MutableStateFlow<LyricsResult?>(null)
+    val lyricsState: StateFlow<LyricsResult?> = _lyricsState.asStateFlow()
+
+    private val _lyricsLoading = MutableStateFlow(false)
+    val lyricsLoading: StateFlow<Boolean> = _lyricsLoading.asStateFlow()
+
+    private val _paletteColors = MutableStateFlow(ArtworkPaletteColors())
+    val paletteColors: StateFlow<ArtworkPaletteColors> = _paletteColors.asStateFlow()
+
+    private val _ytSyncedPlaylists = MutableStateFlow<List<MusicCollection>>(emptyList())
+    val ytSyncedPlaylists: StateFlow<List<MusicCollection>> = _ytSyncedPlaylists.asStateFlow()
+
+    private val _ytSyncedLikes = MutableStateFlow<List<Track>>(emptyList())
+    val ytSyncedLikes: StateFlow<List<Track>> = _ytSyncedLikes.asStateFlow()
+
+    private val _statusMessage = MutableStateFlow<String?>(null)
+    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    init {
+        refreshHome()
+        refreshExplore()
+        observeCurrentTrackForLyricsAndPalette()
+        observeAuthSync()
+    }
+
+    private fun observeCurrentTrackForLyricsAndPalette() {
+        viewModelScope.launch {
+            playbackState
+                .map { it.currentTrack }
+                .distinctUntilChanged { old, new -> old?.id == new?.id && old?.artworkUrl == new?.artworkUrl }
+                .collect { track ->
+                    if (track == null) {
+                        _lyricsState.value = null
+                        _paletteColors.value = ArtworkPaletteColors()
+                    } else {
+                        launch { loadLyricsForTrack(track) }
+                        launch { extractPaletteFromArtwork(track.artworkUrl) }
+                    }
+                }
+        }
+    }
+
+    private fun observeAuthSync() {
+        viewModelScope.launch {
+            authState.collect { auth ->
+                if (auth.isLoggedIn) {
+                    launch {
+                        _ytSyncedPlaylists.value = ytRepository.getSignedInPlaylists()
+                        _ytSyncedLikes.value = ytRepository.getSignedInLikedSongs()
+                    }
+                } else {
+                    _ytSyncedPlaylists.value = emptyList()
+                    _ytSyncedLikes.value = emptyList()
+                }
+            }
+        }
+    }
+
+    fun refreshHome() {
+        viewModelScope.launch {
+            _homeLoading.value = true
+            _homeSections.value = runCatching { ytRepository.getHomeFeed() }.getOrDefault(emptyList())
+            _homeLoading.value = false
+        }
+    }
+
+    fun refreshExplore() {
+        viewModelScope.launch {
+            _exploreState.update { it.copy(isLoading = true) }
+            val newReleases = runCatching { ytRepository.getNewReleases() }.getOrDefault(emptyList())
+            val charts = runCatching { ytRepository.getCharts() }.getOrDefault(emptyList())
+            val moods = runCatching { ytRepository.getMoodsAndGenres() }.getOrDefault(emptyList())
+            _exploreState.value = ExploreUiState(
+                newReleases = newReleases,
+                charts = charts,
+                moodsAndGenres = moods,
+                isLoading = false
+            )
+        }
+    }
+
+    fun updateSearchQuery(query: String) {
+        _searchState.update { it.copy(query = query) }
+    }
+
+    fun setSearchFilter(filter: SearchFilter) {
+        _searchState.update { it.copy(filter = filter) }
+        if (_searchState.value.query.isNotBlank()) {
+            executeSearch()
+        }
+    }
+
+    fun executeSearch() {
+        val q = _searchState.value.query.trim()
+        if (q.isBlank()) return
+        val filter = _searchState.value.filter
+        viewModelScope.launch {
+            _searchState.update { it.copy(isSearching = true, hasSearched = true) }
+            val res = runCatching { ytRepository.searchAll(q, filter) }.getOrDefault(SearchResults())
+            _searchState.update { it.copy(results = res, isSearching = false) }
+        }
+    }
+
+    fun openCollection(collection: MusicCollection) {
+        viewModelScope.launch {
+            _collectionLoading.value = true
+            _selectedCollection.value = CollectionDetail(collection = collection)
+            val detail = runCatching { ytRepository.getCollectionDetail(collection) }
+                .getOrDefault(CollectionDetail(collection = collection))
+            _selectedCollection.value = detail
+            _collectionLoading.value = false
+        }
+    }
+
+    fun closeCollection() {
+        _selectedCollection.value = null
+    }
+
+    fun playTrack(track: Track) {
+        playbackController.playTrack(track)
+    }
+
+    fun playQueue(tracks: List<Track>, startIndex: Int = 0) {
+        playbackController.playQueue(tracks, startIndex)
+    }
+
+    fun addToQueue(track: Track) {
+        playbackController.addToQueue(track)
+        showMessage("Added \"${track.title}\" to queue")
+    }
+
+    fun startRadio(seedTrack: Track) {
+        viewModelScope.launch {
+            showMessage("Starting Personalized Radio...")
+            val radioTracks = runCatching { ytRepository.getPersonalizedRadio(seedTrack) }
+                .getOrDefault(emptyList())
+            val fullQueue = listOf(seedTrack) + radioTracks.filter { it.id != seedTrack.id }
+            playbackController.playQueue(fullQueue, 0)
+        }
+    }
+
+    fun togglePlayPause() = playbackController.togglePlayPause()
+    fun seekTo(ms: Long) = playbackController.seekTo(ms)
+    fun skipNext() = playbackController.skipNext()
+    fun skipPrevious() = playbackController.skipPrevious()
+    fun toggleShuffle() = playbackController.toggleShuffle()
+    fun cycleRepeatMode() = playbackController.cycleRepeatMode()
+    fun startSleepTimer(minutes: Int) {
+        playbackController.startSleepTimer(minutes)
+        if (minutes > 0) showMessage("Sleep timer set for $minutes min")
+        else showMessage("Sleep timer cancelled")
+    }
+
+    fun toggleLike(track: Track) {
+        viewModelScope.launch {
+            val liked = libraryRepository.toggleLike(track)
+            showMessage(if (liked) "Saved to Liked Songs" else "Removed from Liked Songs")
+        }
+    }
+
+    fun downloadTrack(track: Track) {
+        viewModelScope.launch {
+            showMessage("Downloading \"${track.title}\"...")
+            val result = downloadManager.downloadTrack(track)
+            if (result.isSuccess) {
+                showMessage("Downloaded \"${track.title}\" for offline playback")
+            } else {
+                showMessage("Download failed: ${result.exceptionOrNull()?.message ?: "Unknown error"}")
+            }
+        }
+    }
+
+    fun deleteDownload(trackId: String) {
+        viewModelScope.launch {
+            downloadManager.deleteDownload(trackId)
+            showMessage("Removed offline download")
+        }
+    }
+
+    fun scanLocalHiRes() {
+        viewModelScope.launch {
+            val tracks = libraryRepository.scanLocalHiRes()
+            val losslessCount = tracks.count { it.audioSpec.isLossless }
+            showMessage("Scanned ${tracks.size} local tracks ($losslessCount lossless)")
+        }
+    }
+
+    fun createPlaylist(name: String, description: String = "") {
+        viewModelScope.launch {
+            libraryRepository.createPlaylist(name, description)
+            showMessage("Created playlist \"$name\"")
+        }
+    }
+
+    fun addTrackToPlaylist(playlistId: String, track: Track) {
+        viewModelScope.launch {
+            libraryRepository.addTrackToPlaylist(playlistId, track)
+            showMessage("Added to playlist")
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
+        viewModelScope.launch {
+            libraryRepository.removeTrackFromPlaylist(playlistId, trackId)
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        viewModelScope.launch {
+            libraryRepository.deletePlaylist(playlistId)
+        }
+    }
+
+    fun observePlaylistTracks(playlistId: String): Flow<List<Track>> =
+        libraryRepository.observePlaylistTracks(playlistId)
+
+    // DSP Controls
+    fun applyIemProfile(profile: IemProfile) {
+        viewModelScope.launch { dspProfileRepository.applyProfile(profile) }
+    }
+
+    fun updatePeqBand(index: Int, gainDb: Float? = null, freqHz: Float? = null, qFactor: Float? = null, enabled: Boolean? = null) {
+        viewModelScope.launch { dspProfileRepository.updateBand(index, gainDb, freqHz, qFactor, enabled) }
+    }
+
+    fun updateDspUtilities(
+        preampDb: Float? = null,
+        crossfeedEnabled: Boolean? = null,
+        channelBalanceDb: Float? = null,
+        softwareVolumePercent: Float? = null,
+        bitPerfectEnabled: Boolean? = null,
+        autoApplyIemProfile: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            dspProfileRepository.updateUtilities(
+                preampDb = preampDb,
+                crossfeedEnabled = crossfeedEnabled,
+                channelBalanceDb = channelBalanceDb,
+                softwareVolumePercent = softwareVolumePercent,
+                bitPerfectEnabled = bitPerfectEnabled,
+                autoApplyIemProfile = autoApplyIemProfile
+            )
+            if (bitPerfectEnabled != null) {
+                val track = playbackState.value.currentTrack
+                if (track != null) {
+                    audioDeviceMonitor.applyPreferredMixerAttributes(
+                        trackSampleRateHz = track.audioSpec.sampleRateHz,
+                        trackBitDepth = track.audioSpec.bitDepth,
+                        bitPerfectRequested = bitPerfectEnabled && track.audioSpec.isLossless
+                    )
+                }
+            }
+        }
+    }
+
+    fun toggleDspBypass() {
+        viewModelScope.launch { dspProfileRepository.toggleBypass() }
+    }
+
+    fun saveCustomIemProfile(name: String, deviceMatchKeyword: String?) {
+        viewModelScope.launch {
+            dspProfileRepository.saveCustomProfile(name, deviceMatchKeyword)
+            showMessage("Saved IEM profile \"$name\"")
+        }
+    }
+
+    fun importAutoEq(profileName: String, rawText: String, deviceKeyword: String? = null) {
+        viewModelScope.launch {
+            val res = dspProfileRepository.importAutoEqText(profileName, rawText, deviceKeyword)
+            if (res.isSuccess) {
+                showMessage("Imported AutoEq profile \"${res.getOrNull()?.name}\"")
+            } else {
+                showMessage(res.exceptionOrNull()?.message ?: "Invalid AutoEq format")
+            }
+        }
+    }
+
+    fun deleteCustomProfile(id: String) {
+        viewModelScope.launch { dspProfileRepository.deleteCustomProfile(id) }
+    }
+
+    // Lyrics
+    fun refreshLyrics() {
+        val track = playbackState.value.currentTrack ?: return
+        viewModelScope.launch { loadLyricsForTrack(track, forceRefresh = true) }
+    }
+
+    private suspend fun loadLyricsForTrack(track: Track, forceRefresh: Boolean = false) {
+        _lyricsLoading.value = true
+        val res = lyricsRepository.getLyrics(track, forceRefresh = forceRefresh)
+        if (playbackState.value.currentTrack?.id == track.id) {
+            _lyricsState.value = res
+        }
+        _lyricsLoading.value = false
+    }
+
+    // Preferences & Auth
+    fun setDataSaver(enabled: Boolean) {
+        viewModelScope.launch { preferences.setDataSaver(enabled) }
+    }
+
+    fun setCrossfadeSec(sec: Int) {
+        viewModelScope.launch { preferences.setCrossfadeSec(sec) }
+    }
+
+    fun setPlaybackSpeedPitch(speed: Float, pitch: Float) {
+        viewModelScope.launch { preferences.setPlaybackSpeedPitch(speed, pitch) }
+    }
+
+    fun setShowLyricsTranslation(show: Boolean) {
+        viewModelScope.launch { preferences.setShowLyricsTranslation(show) }
+    }
+
+    fun saveYouTubeAuth(cookieHeader: String, sapisid: String, label: String) {
+        viewModelScope.launch {
+            preferences.saveYouTubeAuth(cookieHeader, sapisid, label)
+            showMessage("Signed in to YouTube Music ($label)")
+            refreshHome()
+        }
+    }
+
+    fun signOutYouTube() {
+        viewModelScope.launch {
+            preferences.clearYouTubeAuth()
+            showMessage("Switched to Guest Mode")
+            refreshHome()
+        }
+    }
+
+    fun showMessage(msg: String) {
+        _statusMessage.value = msg
+    }
+
+    fun clearMessage() {
+        _statusMessage.value = null
+    }
+
+    private suspend fun extractPaletteFromArtwork(artworkUrl: String?) {
+        if (artworkUrl.isNullOrBlank()) {
+            _paletteColors.value = ArtworkPaletteColors()
+            return
+        }
+        runCatching {
+            val loader = ImageLoader(context)
+            val request = ImageRequest.Builder(context)
+                .data(artworkUrl)
+                .allowHardware(false)
+                .size(160)
+                .build()
+            val result = loader.execute(request) as? SuccessResult ?: return@runCatching
+            val bitmap: Bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching
+            val palette = Palette.from(bitmap).generate()
+            val primary = palette.getVibrantColor(
+                palette.getDominantColor(0xFFFF2D55.toInt())
+            )
+            val secondary = palette.getDarkVibrantColor(
+                palette.getMutedColor(0xFF7C3AED.toInt())
+            )
+            val tertiary = palette.getDarkMutedColor(0xFF1A102B.toInt())
+            _paletteColors.value = ArtworkPaletteColors(
+                primary = Color(primary),
+                secondary = Color(secondary),
+                tertiary = Color(tertiary)
+            )
+        }
+    }
+}

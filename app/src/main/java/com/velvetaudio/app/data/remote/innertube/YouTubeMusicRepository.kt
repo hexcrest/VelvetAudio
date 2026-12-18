@@ -9,9 +9,11 @@ import com.velvetaudio.app.domain.model.HomeSection
 import com.velvetaudio.app.domain.model.MusicCollection
 import com.velvetaudio.app.domain.model.SearchResults
 import com.velvetaudio.app.domain.model.Track
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -187,16 +189,16 @@ class YouTubeMusicRepository @Inject constructor(
         streamCache.remove(videoId)
     }
 
-    suspend fun resolveStream(track: Track): ResolvedStream? {
+    suspend fun resolveStream(track: Track): ResolvedStream? = withContext(Dispatchers.IO) {
         if (track.sourceType == AudioSourceType.LOCAL && !track.localUri.isNullOrBlank()) {
-            return ResolvedStream(
+            return@withContext ResolvedStream(
                 url = track.localUri,
                 audioSpec = track.audioSpec,
                 expiresAtMs = Long.MAX_VALUE
             )
         }
         if (track.isDownloaded && !track.localUri.isNullOrBlank()) {
-            return ResolvedStream(
+            return@withContext ResolvedStream(
                 url = track.localUri,
                 audioSpec = track.audioSpec,
                 expiresAtMs = Long.MAX_VALUE
@@ -205,13 +207,13 @@ class YouTubeMusicRepository @Inject constructor(
 
         val cached = streamCache[track.id]
         if (cached != null && cached.expiresAtMs > System.currentTimeMillis()) {
-            return cached
+            return@withContext cached
         }
         val resolved = client.resolveAudioStream(track.id)
         if (resolved != null) {
             streamCache[track.id] = resolved
         }
-        return resolved
+        resolved
     }
 
     suspend fun fetchInnerTubeLyrics(videoId: String): String? {

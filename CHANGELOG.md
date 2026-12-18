@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.0.4] - 2026-12-18
+
+### Fixed
+- **Fixed `NetworkOnMainThreadException` in `NewPipeStreamResolver` (Android Seek Fix):**
+  - `NewPipeStreamResolver.resolve()` and `probeStreamUrl()` now run on `Dispatchers.IO` (`withContext(Dispatchers.IO)`), preventing Android from throwing `NetworkOnMainThreadException` inside `runCatching` and silently falling back to 1MB-capped `IOS` streams.
+- **Switched ExoPlayer HTTP Stack to `OkHttpDataSource`:**
+  - Replaced `DefaultHttpDataSource` (`HttpURLConnection`) with `OkHttpDataSource.Factory` (`media3-datasource-okhttp`) inside `VelvetPlaybackService` so ExoPlayer and `ChunkedDataSource` use the exact same OkHttp stack verified for full-track seeking.
+- **Fixed Auto-Scrolling Synced Lyrics Self-Cancellation:**
+  - Replaced `listState.isScrollInProgress` (which treated programmatic `animateScrollBy` as manual user scrolling and paused auto-scroll for 3 seconds on every line) with `Modifier.nestedScroll` filtering strictly for `NestedScrollSource.UserInput`.
+  - Fixed zero-width gradient stop edge cases in `SweepGlowText` for smooth 120Hz Apple Music–style word illumination.
+
 ## [2.0.3] - 2026-12-18
 
 ### Fixed

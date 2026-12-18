@@ -6,6 +6,8 @@ import com.velvetaudio.app.data.local.AudioQualityTier
 import com.velvetaudio.app.di.DynamicProxySelector
 import com.velvetaudio.app.domain.model.AudioSourceType
 import com.velvetaudio.app.domain.model.AudioSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -55,14 +57,14 @@ class NewPipeStreamResolver @Inject constructor(
         }
     }
 
-    fun resolve(videoId: String, qualityTier: AudioQualityTier): ResolvedStream? {
+    suspend fun resolve(videoId: String, qualityTier: AudioQualityTier): ResolvedStream? = withContext(Dispatchers.IO) {
         ensureInit()
-        return runCatching {
+        runCatching {
             val extractor = ServiceList.YouTube.getStreamExtractor("https://www.youtube.com/watch?v=$videoId")
             extractor.fetchPage()
             val streams = extractor.audioStreams
                 .filter { it.isUrl && it.content.isNotBlank() }
-            if (streams.isEmpty()) return null
+            if (streams.isEmpty()) return@withContext null
 
             val ordered = orderCandidates(streams, qualityTier)
             for (candidate in ordered) {
@@ -79,7 +81,7 @@ class NewPipeStreamResolver @Inject constructor(
                     val container = if (isOpus) "webm" else "m4a"
                     val kbps = candidate.averageBitrate.takeIf { it > 0 } ?: 128
 
-                    return ResolvedStream(
+                    return@withContext ResolvedStream(
                         url = url,
                         audioSpec = AudioSpec(
                             codec = codec,
@@ -100,18 +102,18 @@ class NewPipeStreamResolver @Inject constructor(
         }.getOrNull()
     }
 
-    fun probeStreamUrl(url: String): Boolean {
+    suspend fun probeStreamUrl(url: String): Boolean = withContext(Dispatchers.IO) {
         val headers = StreamClientHeaders.headersFor(url)
         val clen = runCatching { Uri.parse(url).getQueryParameter("clen")?.toLongOrNull() }.getOrNull()
 
         // Probe first 32 KB
-        if (!probeRange(url, headers, "bytes=0-32767")) return false
+        if (!probeRange(url, headers, "bytes=0-32767")) return@withContext false
 
         // Also probe past 1 MB if the track is > 1.2 MB to avoid 1MB PO-token 403 walls mid-song
         if (clen != null && clen > 1_200_000L) {
-            if (!probeRange(url, headers, "bytes=1048576-1081343")) return false
+            if (!probeRange(url, headers, "bytes=1048576-1081343")) return@withContext false
         }
-        return true
+        true
     }
 
     private fun probeRange(url: String, headers: Map<String, String>, rangeHeader: String): Boolean {

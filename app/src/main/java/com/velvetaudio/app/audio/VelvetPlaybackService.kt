@@ -9,7 +9,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -20,12 +20,15 @@ import androidx.media3.session.MediaSessionService
 import com.velvetaudio.app.MainActivity
 import com.velvetaudio.app.audio.dsp.AudiophileDspAudioProcessor
 import com.velvetaudio.app.data.local.VelvetPreferences
+import com.velvetaudio.app.di.DynamicProxySelector
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -36,6 +39,9 @@ class VelvetPlaybackService : MediaSessionService() {
 
     @Inject
     lateinit var preferences: VelvetPreferences
+
+    @Inject
+    lateinit var proxySelector: DynamicProxySelector
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaSession: MediaSession? = null
@@ -64,10 +70,14 @@ class VelvetPlaybackService : MediaSessionService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(15_000)
-            .setReadTimeoutMs(20_000)
+        val mediaOkHttp = OkHttpClient.Builder()
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .proxySelector(proxySelector.asSelector())
+            .build()
+        val httpFactory = OkHttpDataSource.Factory(mediaOkHttp)
         val baseDataSourceFactory = DefaultDataSource.Factory(this, httpFactory)
         val chunkedFactory = ChunkedDataSource.Factory(baseDataSourceFactory)
 

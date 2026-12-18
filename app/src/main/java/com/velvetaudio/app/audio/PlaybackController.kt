@@ -186,11 +186,14 @@ class PlaybackController @Inject constructor(
                     )
                     return
                 }
+                val detail = error.cause?.let { "${it.javaClass.simpleName}: ${it.message}" }
+                    ?: error.localizedMessage
+                    ?: error.errorCodeName
                 _state.update {
                     it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        errorMessage = "Playback error: ${error.localizedMessage ?: error.errorCodeName}"
+                        errorMessage = "Playback error ($detail)"
                     )
                 }
             }

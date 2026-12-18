@@ -62,6 +62,9 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -114,11 +117,16 @@ fun KineticLyricsView(
         }
     }
 
-    // Detect manual scroll and pause auto-scroll for 3 seconds
-    LaunchedEffect(listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
-            manualScrollPauseUntil = System.currentTimeMillis() + 3000L
-            isManualMode = true
+    // Detect ONLY real user finger drags so programmatic auto-scroll never pauses itself!
+    val userScrollConnection = remember {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    manualScrollPauseUntil = System.currentTimeMillis() + 3000L
+                    isManualMode = true
+                }
+                return Offset.Zero
+            }
         }
     }
 
@@ -224,7 +232,9 @@ fun KineticLyricsView(
                 state = listState,
                 contentPadding = PaddingValues(top = 64.dp, bottom = 120.dp, start = 20.dp, end = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .nestedScroll(userScrollConnection)
             ) {
                 if (introInterlude) {
                     item(key = "intro_interlude") {
@@ -524,21 +534,27 @@ private fun SweepGlowText(
                 drawContent()
                 val width = size.width.coerceAtLeast(1f)
                 val edge = sweepProgress.coerceIn(0f, 1f)
-                val softWidth = 0.16f
-                val startFade = (edge - softWidth).coerceIn(0f, 1f)
-                val endFade = (edge + softWidth).coerceIn(0f, 1f)
-
-                val brush = Brush.linearGradient(
-                    colorStops = arrayOf(
-                        0f to Color.White,
-                        startFade to Color.White,
-                        endFade to Color.White.copy(alpha = 0.36f),
-                        1f to Color.White.copy(alpha = 0.36f)
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(width, 0f)
-                )
-                drawRect(brush = brush, blendMode = BlendMode.SrcIn)
+                val dimWhite = Color.White.copy(alpha = 0.36f)
+                when {
+                    edge <= 0.005f -> drawRect(color = dimWhite, blendMode = BlendMode.SrcIn)
+                    edge >= 0.995f -> drawRect(color = Color.White, blendMode = BlendMode.SrcIn)
+                    else -> {
+                        val softWidth = 0.16f
+                        val s = (edge - softWidth).coerceIn(0.001f, 0.98f)
+                        val e = (edge + softWidth).coerceIn(s + 0.01f, 0.999f)
+                        val brush = Brush.linearGradient(
+                            colorStops = arrayOf(
+                                0f to Color.White,
+                                s to Color.White,
+                                e to dimWhite,
+                                1f to dimWhite
+                            ),
+                            start = Offset.Zero,
+                            end = Offset(width, 0f)
+                        )
+                        drawRect(brush = brush, blendMode = BlendMode.SrcIn)
+                    }
+                }
             }
     )
 }

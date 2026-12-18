@@ -47,7 +47,8 @@ class InnerTubeClient @Inject constructor(
     @ApplicationContext private val context: Context,
     private val httpClient: HttpClient,
     private val json: Json,
-    private val preferences: VelvetPreferences
+    private val preferences: VelvetPreferences,
+    private val newPipeResolver: NewPipeStreamResolver
 ) {
     companion object {
         private const val MUSIC_BASE_URL = "https://music.youtube.com/youtubei/v1"
@@ -212,50 +213,68 @@ class InnerTubeClient @Inject constructor(
             sendAuth = false
         )
 
-        // When logged in, try ANDROID_MUSIC first (for Premium AAC 141 / Opus 774), then IOS/ANDROID.
-        // In Guest Mode, use IOS & ANDROID on www.youtube.com/youtubei/v1/player which return direct unencrypted streams.
-        val clients = if (auth.isLoggedIn) {
-            listOf(androidMusicProfile, iosProfile, androidProfile, androidVrProfile)
-        } else {
-            listOf(iosProfile, androidProfile, androidVrProfile, androidMusicProfile)
-        }
-
-        for (profile in clients) {
-            val body = buildJsonObject {
-                put("context", profile.context)
-                put("videoId", videoId)
-                put("contentCheckOk", true)
-                put("racyCheckOk", true)
-            }
-            val response = postEndpoint(
-                endpoint = "player",
-                body = body,
-                clientNameHeader = profile.headerId,
-                clientVersion = profile.version,
-                userAgentOverride = profile.userAgent,
-                visitorData = visitor,
-                baseUrl = profile.baseUrl,
-                origin = profile.origin,
-                sendAuth = profile.sendAuth
-            ) ?: continue
-
-            val status = response["playabilityStatus"]?.jsonObject
-                ?.get("status")?.jsonPrimitive?.contentOrNull
-            if (status != null && status != "OK" && status != "LIVE_STREAM_OFFLINE") {
-                continue
-            }
-
-            val streamingData = response["streamingData"]?.jsonObject ?: continue
-            val adaptive = streamingData["adaptiveFormats"]?.jsonArray ?: JsonArray(emptyList())
-            val formats = streamingData["formats"]?.jsonArray ?: JsonArray(emptyList())
-            val expiresSec = streamingData["expiresInSeconds"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 18000L
-
-            val selected = selectAudioFormat(adaptive + formats, qualityTier)
-            if (selected != null) {
-                return selected.copy(expiresAtMs = System.currentTimeMillis() + (expiresSec * 1000L) - 60_000L)
+        // 1. When logged in, try ANDROID_MUSIC first (for Premium AAC 141 / Opus 774) and probe it
+        if (auth.isLoggedIn) {
+            tryResolveProfile(androidMusicProfile, videoId, qualityTier, visitor)?.let { candidate ->
+                if (newPipeResolver.probeStreamUrl(candidate.url)) return candidate
             }
         }
-        return null
+
+        // 2. Use NewPipeExtractor (handles signatureCipher, n-parameter, and latest client fallbacks) + probe
+        newPipeResolver.resolve(videoId, qualityTier)?.let { return it }
+
+        // 3. Direct InnerTube client fallbacks with probe (first full probe, then 0-32KB fallback)
+        val fallbackClients = listOf(iosProfile, androidProfile, androidVrProfile)
+        var firstRangeFallback: ResolvedStream? = null
+        for (profile in fallbackClients) {
+            val candidate = tryResolveProfile(profile, videoId, qualityTier, visitor) ?: continue
+            if (newPipeResolver.probeStreamUrl(candidate.url)) {
+                return candidate
+            }
+            if (firstRangeFallback == null) {
+                firstRangeFallback = candidate
+            }
+        }
+        return firstRangeFallback
+    }
+
+    private suspend fun tryResolveProfile(
+        profile: ClientProfile,
+        videoId: String,
+        qualityTier: AudioQualityTier,
+        visitor: String
+    ): ResolvedStream? {
+        val body = buildJsonObject {
+            put("context", profile.context)
+            put("videoId", videoId)
+            put("contentCheckOk", true)
+            put("racyCheckOk", true)
+        }
+        val response = postEndpoint(
+            endpoint = "player",
+            body = body,
+            clientNameHeader = profile.headerId,
+            clientVersion = profile.version,
+            userAgentOverride = profile.userAgent,
+            visitorData = visitor,
+            baseUrl = profile.baseUrl,
+            origin = profile.origin,
+            sendAuth = profile.sendAuth
+        ) ?: return null
+
+        val status = response["playabilityStatus"]?.jsonObject
+            ?.get("status")?.jsonPrimitive?.contentOrNull
+        if (status != null && status != "OK" && status != "LIVE_STREAM_OFFLINE") {
+            return null
+        }
+
+        val streamingData = response["streamingData"]?.jsonObject ?: return null
+        val adaptive = streamingData["adaptiveFormats"]?.jsonArray ?: JsonArray(emptyList())
+        val formats = streamingData["formats"]?.jsonArray ?: JsonArray(emptyList())
+        val expiresSec = streamingData["expiresInSeconds"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 18000L
+
+        val selected = selectAudioFormat(adaptive + formats, qualityTier) ?: return null
+        return selected.copy(expiresAtMs = System.currentTimeMillis() + (expiresSec * 1000L) - 60_000L)
     }
 
     private fun selectAudioFormat(formats: List<JsonElement>, tier: AudioQualityTier): ResolvedStream? {

@@ -11,6 +11,7 @@ kotlinxSerialization = "1.7.3"
 coroutines = "1.9.0"
 datastore = "1.1.1"
 coil = "2.7.0"
+newpipeExtractor = "v0.27.1"
 palette = "1.0.0"
 navigationCompose = "2.8.5"
 hiltNavigationCompose = "1.2.0"
@@ -66,6 +67,7 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 kotlinx-coroutines-guava = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-guava", version.ref = "coroutines" }
 
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+newpipe-extractor = { group = "com.github.TeamNewPipe", name = "NewPipeExtractor", version.ref = "newpipeExtractor" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

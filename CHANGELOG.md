@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.0.2] - 2026-12-18
+
+### Fixed
+- **ExoPlayer "Source error" Fix (ChunkedDataSource + NewPipeExtractor v0.27.1):**
+  - Added `ChunkedDataSource` with `StreamClientHeaders` to fetch `googlevideo.com` streams in bounded HTTP byte ranges (`<= 900 KB`) using per-client headers matching each URL's `c=`/`cver=` parameter (eliminating HTTP 403 rejections on unbounded `GET` / `Range: bytes=0-` requests).
+  - Integrated `NewPipeExtractor v0.27.1` (`NewPipeStreamResolver`) with signature/n-parameter deciphering, `/youtubei/v1/next` short-circuiting, and pre-playback byte-range probing (at `0–32 KB` and past `1 MB`).
+  - Updated `OfflineDownloadManager` to download streams using bounded chunks and per-client headers.
+
 ## [2.0.1] - 2026-12-18
 
 ### Fixed

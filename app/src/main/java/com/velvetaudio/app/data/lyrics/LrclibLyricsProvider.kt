@@ -33,7 +33,8 @@ class LrclibLyricsProvider @Inject constructor(
         if (durationSec != null) {
             val getObj = runCatching {
                 val text: String = httpClient.get("https://lrclib.net/api/get") {
-                    header("Lrclib-App-Id", "VelvetAudio/2.0.3")
+                    header("User-Agent", "VelvetAudio/2.0.5 (https://github.com/hexcrest/VelvetAudio)")
+                    header("Lrclib-Client", "VelvetAudio/2.0.5")
                     parameter("track_name", cleanTitle)
                     parameter("artist_name", cleanArtist)
                     if (track.album.isNotBlank()) parameter("album_name", track.album)
@@ -47,9 +48,10 @@ class LrclibLyricsProvider @Inject constructor(
             }
         }
 
-        // 2. /api/search with cleaned title + artist, then title-only fallback
+        // 2. /api/search with cleaned title + artist, then title-only, then free-text q= fallback
         val searchItems = searchLrclib(cleanTitle, cleanArtist)
             .ifEmpty { searchLrclib(cleanTitle, null) }
+            .ifEmpty { searchLrclibFreeText("$cleanTitle $cleanArtist") }
         if (searchItems.isEmpty()) return null
 
         // Always prefer SYNCED results first (duration-matched first, then any synced)
@@ -75,9 +77,21 @@ class LrclibLyricsProvider @Inject constructor(
     private suspend fun searchLrclib(title: String, artist: String?): List<JsonObject> {
         return runCatching {
             val text: String = httpClient.get("https://lrclib.net/api/search") {
-                header("Lrclib-App-Id", "VelvetAudio/2.0.3")
+                header("User-Agent", "VelvetAudio/2.0.5 (https://github.com/hexcrest/VelvetAudio)")
+                header("Lrclib-Client", "VelvetAudio/2.0.5")
                 parameter("track_name", title)
                 if (!artist.isNullOrBlank()) parameter("artist_name", artist)
+            }.body()
+            json.parseToJsonElement(text).jsonArray.mapNotNull { it as? JsonObject }
+        }.getOrDefault(emptyList())
+    }
+
+    private suspend fun searchLrclibFreeText(query: String): List<JsonObject> {
+        return runCatching {
+            val text: String = httpClient.get("https://lrclib.net/api/search") {
+                header("User-Agent", "VelvetAudio/2.0.5 (https://github.com/hexcrest/VelvetAudio)")
+                header("Lrclib-Client", "VelvetAudio/2.0.5")
+                parameter("q", query)
             }.body()
             json.parseToJsonElement(text).jsonArray.mapNotNull { it as? JsonObject }
         }.getOrDefault(emptyList())

@@ -393,7 +393,15 @@ class PlaybackController @Inject constructor(
                 return@launch
             }
 
-            val enrichedTrack = track.copy(audioSpec = resolved.audioSpec)
+            val genericArtist = track.artist.isBlank() ||
+                track.artist.equals("Song", ignoreCase = true) ||
+                track.artist.equals("Video", ignoreCase = true) ||
+                track.artist.equals("YouTube Music", ignoreCase = true)
+            val enrichedTrack = track.copy(
+                artist = if (genericArtist && !resolved.resolvedArtist.isNullOrBlank()) resolved.resolvedArtist else track.artist,
+                durationMs = if (track.durationMs <= 0L && resolved.resolvedDurationMs > 0L) resolved.resolvedDurationMs else track.durationMs,
+                audioSpec = resolved.audioSpec
+            )
             _state.update { current ->
                 val updatedQueue = current.queue.toMutableList().apply {
                     if (index in indices) set(index, enrichedTrack)

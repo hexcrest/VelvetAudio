@@ -254,15 +254,30 @@ object InnerTubeParser {
     }
 
     fun extractLyricsText(browseRoot: JsonObject): String? {
+        val timedLyrics = findObjectsByKey(browseRoot, "timedLyricsRenderer").firstOrNull()
+        val timedData = timedLyrics?.get("timedLyricsData")?.jsonArray
+        if (timedData != null && timedData.isNotEmpty()) {
+            val lrcLines = timedData.mapNotNull { el ->
+                val obj = el as? JsonObject ?: return@mapNotNull null
+                val text = obj["lyricLine"]?.jsonPrimitive?.contentOrNull?.trim()
+                if (text.isNullOrBlank()) return@mapNotNull null
+                val startMs = obj["cueRange"]?.jsonObject
+                    ?.get("startTimeMilliseconds")?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                if (startMs != null) {
+                    val mm = (startMs / 60000L).toString().padStart(2, '0')
+                    val ss = ((startMs % 60000L) / 1000L).toString().padStart(2, '0')
+                    val cs = ((startMs % 1000L) / 10L).toString().padStart(2, '0')
+                    "[$mm:$ss.$cs]$text"
+                } else {
+                    text
+                }
+            }
+            if (lrcLines.isNotEmpty()) return lrcLines.joinToString("\n")
+        }
+
         val shelf = findObjectsByKey(browseRoot, "musicDescriptionShelfRenderer").firstOrNull()
         val description = shelf?.get("description")?.let(::extractRunsText)
-        if (!description.isNullOrBlank()) return description
-
-        val timedLyrics = findObjectsByKey(browseRoot, "timedLyricsRenderer").firstOrNull()
-        val lines = timedLyrics?.get("timedLyricsData")?.jsonArray?.mapNotNull {
-            (it as? JsonObject)?.get("lyricLine")?.jsonPrimitive?.contentOrNull
-        }?.joinToString("\n")
-        return lines?.takeIf { it.isNotBlank() }
+        return description?.takeIf { it.isNotBlank() }
     }
 
     private fun parseCarouselShelf(shelf: JsonObject): HomeSection? {
@@ -312,7 +327,17 @@ object InnerTubeParser {
         if (watchEndpoint != null) {
             val videoId = watchEndpoint["videoId"]?.jsonPrimitive?.contentOrNull
             if (!videoId.isNullOrBlank()) {
-                val artist = subtitle.substringBefore(" • ").ifBlank { "YouTube Music" }
+                val parts = subtitle.split(" • ").map { it.trim() }.filter { it.isNotBlank() }
+                val cleanParts = parts.filterNot {
+                    it.equals("Song", ignoreCase = true) ||
+                        it.equals("Video", ignoreCase = true) ||
+                        it.equals("Single", ignoreCase = true) ||
+                        it.equals("EP", ignoreCase = true) ||
+                        it.equals("Album", ignoreCase = true) ||
+                        it.contains("views", ignoreCase = true) ||
+                        it.contains("plays", ignoreCase = true)
+                }
+                val artist = cleanParts.firstOrNull()?.takeIf { it.isNotBlank() } ?: "YouTube Music"
                 return HomeCardItem.SongItem(
                     Track(
                         id = videoId,

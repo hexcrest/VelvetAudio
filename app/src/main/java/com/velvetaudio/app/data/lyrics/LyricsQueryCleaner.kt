@@ -31,5 +31,19 @@ object LyricsQueryCleaner {
         return primary.ifBlank { noTopic }.ifBlank { raw.trim() }
     }
 
-    fun cleanTrack(track: Track): Pair<String, String> = cleanTitle(track.title) to cleanArtist(track.artist)
+    fun cleanTrack(track: Track): Pair<String, String> {
+        var title = cleanTitle(track.title)
+        val artist = cleanArtist(track.artist)
+        // Handle YouTube titles like "The Weeknd - Blinding Lights"
+        if (title.contains(" - ")) {
+            val left = title.substringBefore(" - ").trim()
+            val right = title.substringAfter(" - ").trim()
+            val normLeft = left.replace(" ", "").lowercase()
+            val normArtist = artist.replace(" ", "").replace("vevo", "").lowercase()
+            if (right.isNotBlank() && (normArtist.contains(normLeft) || normLeft.contains(normArtist) || artist.equals("YouTube Music", true))) {
+                title = right
+            }
+        }
+        return title to artist
+    }
 }

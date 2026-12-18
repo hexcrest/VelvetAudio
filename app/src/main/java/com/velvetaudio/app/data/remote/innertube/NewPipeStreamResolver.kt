@@ -81,6 +81,13 @@ class NewPipeStreamResolver @Inject constructor(
                     val container = if (isOpus) "webm" else "m4a"
                     val kbps = candidate.averageBitrate.takeIf { it > 0 } ?: 128
 
+                    val extTitle = extractor.name?.takeIf { it.isNotBlank() }
+                    val extArtist = extractor.uploaderName
+                        ?.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
+                        ?.trim()
+                        ?.takeIf { it.isNotBlank() }
+                    val extDurMs = (extractor.length.takeIf { it > 0L } ?: 0L) * 1000L
+
                     return@withContext ResolvedStream(
                         url = url,
                         audioSpec = AudioSpec(
@@ -94,7 +101,10 @@ class NewPipeStreamResolver @Inject constructor(
                             container = container,
                             itag = candidate.itag
                         ),
-                        expiresAtMs = System.currentTimeMillis() + 4 * 3600_000L
+                        expiresAtMs = System.currentTimeMillis() + 4 * 3600_000L,
+                        resolvedTitle = extTitle,
+                        resolvedArtist = extArtist,
+                        resolvedDurationMs = extDurMs
                     )
                 }
             }

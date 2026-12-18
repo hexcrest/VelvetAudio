@@ -202,18 +202,29 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             playbackState
                 .map { it.currentTrack }
-                .distinctUntilChanged { old, new -> old?.id == new?.id && old?.artworkUrl == new?.artworkUrl }
+                .distinctUntilChanged { old, new ->
+                    old?.id == new?.id &&
+                        old?.artworkUrl == new?.artworkUrl &&
+                        old?.artist == new?.artist &&
+                        old?.durationMs == new?.durationMs
+                }
                 .collect { track ->
                     if (track == null) {
                         _lyricsState.value = null
                         _paletteColors.value = ArtworkPaletteColors()
                     } else {
-                        launch { loadLyricsForTrack(track) }
-                        launch { extractPaletteFromArtwork(track.artworkUrl) }
+                        val existing = _lyricsState.value
+                        if (existing == null || existing.trackId != track.id) {
+                            launch { loadLyricsForTrack(track) }
+                            launch { extractPaletteFromArtwork(track.artworkUrl) }
+                        } else if (!existing.isSynced) {
+                            // Metadata (artist / durationMs) was enriched after stream resolve: retry synced lyrics!
+                            launch { loadLyricsForTrack(track, forceRefresh = true) }
+                        }
                     }
                 }
         }
-        // Re-try synced lyrics once ExoPlayer reports real duration if initial fetch lacked duration and returned plain/null
+        // Also re-try synced lyrics once ExoPlayer reports real duration if initial fetch lacked duration and returned plain/null
         viewModelScope.launch {
             playbackState
                 .map { it.currentTrack?.id to it.durationMs }

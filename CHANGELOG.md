@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.0.5] - 2026-12-18
+
+### Fixed
+- **Synced Lyrics Resolution & Auto-Enrichment:**
+  - Fixed `InnerTubeParser.parseTwoRowItem()` setting `artist = "Song"` or `"Video"` on YouTube Music Home cards (`"Song • Artist"`), which caused LRCLIB, NetEase, and KuGou to miss synced lyrics and fall back to plain text.
+  - Enriched `ResolvedStream` with real `resolvedTitle`, `resolvedArtist`, and `resolvedDurationMs` from InnerTube `videoDetails` / `NewPipeExtractor`, automatically re-triggering synced lyrics lookup in `MainViewModel` when generic artist or `0` duration is enriched.
+  - Updated `InnerTubeParser.extractLyricsText()` to preserve YouTube Music `timedLyricsRenderer` `cueRange.startTimeMilliseconds` as synced `[mm:ss.xx]` timestamps instead of discarding them.
+  - Added title-only fallback in `KuGouLyricsProvider` and lowered `NetEase` timeout to `1.6s` so unreachable NetEase servers outside China don't delay `KuGou` word-synced `.krc` lyrics.
+  - Improved `KineticLyricsView` initial scroll centering when opening lyrics mid-song.
+
 ## [2.0.4] - 2026-12-18
 
 ### Fixed

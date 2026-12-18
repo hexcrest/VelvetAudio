@@ -152,13 +152,14 @@ fun KineticLyricsView(
         effectivePos < lines.first().startTimeMs
 
     // Spring-physics scroll positioning active line into the upper-middle focal area
-    LaunchedEffect(activeIndex, isManualMode, introInterlude) {
+    LaunchedEffect(activeIndex, isManualMode, introInterlude, lyrics?.trackId, lyrics?.isSynced) {
         if (!isManualMode && activeIndex >= 0 && lyrics?.isSynced == true) {
             val lazyIndex = activeIndex + if (introInterlude) 1 else 0
             val layoutInfo = listState.layoutInfo
             val targetItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == lazyIndex }
-            val focalY = (layoutInfo.viewportSize.height * 0.28f).toInt()
-            if (targetItem != null) {
+            val viewportH = layoutInfo.viewportSize.height
+            val focalY = if (viewportH > 0) (viewportH * 0.26f).toInt() else 220
+            if (targetItem != null && viewportH > 0) {
                 val delta = (targetItem.offset - focalY).toFloat()
                 if (abs(delta) > 6f) {
                     listState.animateScrollBy(

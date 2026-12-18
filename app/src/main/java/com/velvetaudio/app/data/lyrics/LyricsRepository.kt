@@ -55,7 +55,8 @@ class LyricsRepository @Inject constructor(
         }
 
         for (provider in remoteProviders) {
-            val result = withTimeoutOrNull(3800L) {
+            val timeoutMs = if (provider.sourceName == "NetEase") 1600L else 3800L
+            val result = withTimeoutOrNull(timeoutMs) {
                 runCatching { provider.fetchLyrics(track) }.getOrNull()
             } ?: continue
 

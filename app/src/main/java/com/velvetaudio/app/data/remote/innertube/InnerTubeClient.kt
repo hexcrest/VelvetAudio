@@ -39,7 +39,10 @@ import javax.inject.Singleton
 data class ResolvedStream(
     val url: String,
     val audioSpec: AudioSpec,
-    val expiresAtMs: Long
+    val expiresAtMs: Long,
+    val resolvedTitle: String? = null,
+    val resolvedArtist: String? = null,
+    val resolvedDurationMs: Long = 0L
 )
 
 @Singleton
@@ -274,7 +277,19 @@ class InnerTubeClient @Inject constructor(
         val expiresSec = streamingData["expiresInSeconds"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 18000L
 
         val selected = selectAudioFormat(adaptive + formats, qualityTier) ?: return null
-        return selected.copy(expiresAtMs = System.currentTimeMillis() + (expiresSec * 1000L) - 60_000L)
+        val videoDetails = response["videoDetails"]?.jsonObject
+        val vdTitle = videoDetails?.get("title")?.jsonPrimitive?.contentOrNull
+        val vdAuthor = videoDetails?.get("author")?.jsonPrimitive?.contentOrNull
+            ?.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
+            ?.trim()
+        val vdDurMs = (videoDetails?.get("lengthSeconds")?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L) * 1000L
+
+        return selected.copy(
+            expiresAtMs = System.currentTimeMillis() + (expiresSec * 1000L) - 60_000L,
+            resolvedTitle = vdTitle,
+            resolvedArtist = vdAuthor,
+            resolvedDurationMs = vdDurMs
+        )
     }
 
     private fun selectAudioFormat(formats: List<JsonElement>, tier: AudioQualityTier): ResolvedStream? {

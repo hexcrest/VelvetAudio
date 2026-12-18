@@ -25,25 +25,31 @@ class KuGouLyricsProvider @Inject constructor(
     override suspend fun fetchLyrics(track: Track): LyricsResult? {
         val (cleanTitle, cleanArtist) = LyricsQueryCleaner.cleanTrack(track)
         val durationMs = track.durationMs.takeIf { it > 0 } ?: 200_000L
-        val searchBody: String = httpClient.get("https://lyrics.kugou.com/search") {
-            parameter("ver", "1")
-            parameter("man", "yes")
-            parameter("client", "pc")
-            parameter("keyword", "$cleanArtist - $cleanTitle")
-            parameter("duration", durationMs)
-        }.body()
 
-        val searchJson = json.parseToJsonElement(searchBody).jsonObject
-        val candidates = searchJson["candidates"]?.jsonArray ?: return null
-        val first = candidates.firstOrNull()?.jsonObject ?: return null
-        val id = first["id"]?.jsonPrimitive?.contentOrNull ?: return null
-        val accesskey = first["accesskey"]?.jsonPrimitive?.contentOrNull ?: return null
+        val firstCandidate = searchKuGou("$cleanArtist - $cleanTitle", durationMs)
+            ?: searchKuGou(cleanTitle, durationMs)
+            ?: return null
+
+        val id = firstCandidate["id"]?.jsonPrimitive?.contentOrNull ?: return null
+        val accesskey = firstCandidate["accesskey"]?.jsonPrimitive?.contentOrNull ?: return null
 
         // Try KRC first for word-level karaoke timing; fallback to LRC
         val krcResult = downloadAndDecode(track.id, id, accesskey, fmt = "krc")
         if (krcResult != null) return krcResult
 
         return downloadAndDecode(track.id, id, accesskey, fmt = "lrc")
+    }
+
+    private suspend fun searchKuGou(keyword: String, durationMs: Long): kotlinx.serialization.json.JsonObject? {
+        val searchBody: String = httpClient.get("https://lyrics.kugou.com/search") {
+            parameter("ver", "1")
+            parameter("man", "yes")
+            parameter("client", "pc")
+            parameter("keyword", keyword)
+            parameter("duration", durationMs)
+        }.body()
+        val searchJson = json.parseToJsonElement(searchBody).jsonObject
+        return searchJson["candidates"]?.jsonArray?.firstOrNull()?.jsonObject
     }
 
     private suspend fun downloadAndDecode(

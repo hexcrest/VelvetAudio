@@ -3,6 +3,7 @@ package com.velvetaudio.app
 import com.velvetaudio.app.data.lyrics.KuGouLyricsProvider
 import com.velvetaudio.app.data.lyrics.LrcParser
 import com.velvetaudio.app.data.lyrics.LrclibLyricsProvider
+import com.velvetaudio.app.data.lyrics.LyricsQueryCleaner
 import com.velvetaudio.app.domain.model.Track
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
@@ -13,6 +14,42 @@ import org.junit.Test
 class LyricsVerifyTest {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
     private val client = HttpClient(OkHttp)
+
+    @Test
+    fun verifyStrictLyricsMatchingRejectsWrongSongs() {
+        // Different artist or wildly different duration must be rejected even if title overlaps
+        assert(
+            !LyricsQueryCleaner.isLikelyMatch(
+                candidateTitle = "Paradise",
+                candidateArtist = "Coldplay",
+                candidateDurationMs = 278_000L,
+                targetTitle = "Paradise",
+                targetArtist = "Bazzi",
+                targetDurationMs = 169_000L
+            )
+        )
+        assert(
+            !LyricsQueryCleaner.isLikelyMatch(
+                candidateTitle = "Someone You Loved",
+                candidateArtist = "Lewis Capaldi",
+                candidateDurationMs = 182_000L,
+                targetTitle = "Love",
+                targetArtist = "Kendrick Lamar",
+                targetDurationMs = 213_000L
+            )
+        )
+        // Exact same song with noisy YouTube suffix must match strongly
+        assert(
+            LyricsQueryCleaner.isLikelyMatch(
+                candidateTitle = "Blinding Lights",
+                candidateArtist = "The Weeknd",
+                candidateDurationMs = 200_000L,
+                targetTitle = "Blinding Lights (Official Audio)",
+                targetArtist = "The Weeknd - Topic",
+                targetDurationMs = 201_000L
+            )
+        )
+    }
 
     @Test
     fun verifySyncedLyricsFromLrclibAndKuGou() = runBlocking {

@@ -26,6 +26,7 @@ data class ListenTogetherPacket(
     val type: String,
     val roomCode: String = "",
     val sender: String = "",
+    val originId: String = "",
     val clientMs: Long = 0L,
     val serverMs: Long = 0L,
     val positionMs: Long = 0L,
@@ -75,7 +76,10 @@ class LanPartyServer(
             participants = listOf(initialState.sender.ifBlank { "Host" })
         )
 
-        val ss = ServerSocket(port)
+        val ss = ServerSocket().apply {
+            reuseAddress = true
+            bind(java.net.InetSocketAddress(port))
+        }
         serverSocket = ss
         acceptJob = scope.launch {
             while (isActive && !ss.isClosed) {

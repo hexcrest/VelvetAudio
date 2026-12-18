@@ -66,10 +66,31 @@ class GeniusLyricsProvider @Inject constructor(
 
         val root = json.parseToJsonElement(searchBody).jsonObject
         val sections = root["response"]?.jsonObject?.get("sections")?.jsonArray ?: return null
-        val songHit = sections
+        val targetArtist = track.artist.ifBlank { cleanArtist }
+        val songHits = sections
             .firstOrNull { it.jsonObject["type"]?.jsonPrimitive?.contentOrNull == "song" }
             ?.jsonObject?.get("hits")?.jsonArray
-            ?.firstOrNull()?.jsonObject?.get("result")?.jsonObject
+            ?.mapNotNull { it.jsonObject["result"]?.jsonObject }
+            ?: return null
+
+        val songHit = songHits
+            .mapNotNull { resultObj ->
+                val hitTitle = resultObj["title"]?.jsonPrimitive?.contentOrNull ?: ""
+                val hitArtist = resultObj["artist_names"]?.jsonPrimitive?.contentOrNull
+                    ?: resultObj["primary_artist"]?.jsonObject?.get("name")?.jsonPrimitive?.contentOrNull
+                    ?: ""
+                val score = LyricsQueryCleaner.scoreMatch(
+                    candidateTitle = hitTitle,
+                    candidateArtist = hitArtist,
+                    candidateDurationMs = null,
+                    targetTitle = cleanTitle,
+                    targetArtist = targetArtist,
+                    targetDurationMs = track.durationMs
+                )
+                if (score >= 0) resultObj to score else null
+            }
+            .maxByOrNull { it.second }
+            ?.first
             ?: return null
 
         val songUrl = songHit["url"]?.jsonPrimitive?.contentOrNull ?: return null

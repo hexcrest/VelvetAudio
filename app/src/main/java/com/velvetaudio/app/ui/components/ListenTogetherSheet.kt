@@ -27,12 +27,14 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,9 +66,10 @@ fun ListenTogetherSheetContent(
 ) {
     val context = LocalContext.current
     var joinCode by remember { mutableStateOf("") }
-    var joinHostAddress by remember {
+    var showAdvancedJoin by remember { mutableStateOf(settings.mode != ListenTogetherMode.GLOBAL_RELAY) }
+    var joinHostAddress by remember(settings.mode) {
         mutableStateOf(
-            if (settings.mode == ListenTogetherMode.BUILT_IN_LAN) "" else settings.customServerUrl
+            if (settings.mode == ListenTogetherMode.CUSTOM_SERVER) settings.customServerUrl else ""
         )
     }
 
@@ -79,9 +82,31 @@ fun ListenTogetherSheetContent(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(Icons.Rounded.Groups, contentDescription = null, tint = VelvetColors.Magenta, modifier = Modifier.size(28.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text("Listen Together", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                 Text(state.statusText, color = VelvetColors.TextSecondary, fontSize = 12.sp)
+            }
+            if (state.isConnecting) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                    color = VelvetColors.Magenta
+                )
+            }
+        }
+
+        state.errorMessage?.takeIf { it.isNotBlank() }?.let { err ->
+            LiquidGlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                tint = Color(0xFFEF4444).copy(alpha = 0.22f)
+            ) {
+                Text(
+                    text = err,
+                    color = Color(0xFFFCA5A5),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(12.dp)
+                )
             }
         }
 
@@ -104,18 +129,25 @@ fun ListenTogetherSheetContent(
                         Row {
                             IconButton(onClick = {
                                 val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("VelvetAudio Party", "${state.roomCode} (${state.connectionAddress})"))
-                                onShowMessage("Copied room code & address")
+                                val text = if (settings.mode == ListenTogetherMode.GLOBAL_RELAY) {
+                                    state.roomCode
+                                } else {
+                                    "${state.roomCode} (${state.connectionAddress})"
+                                }
+                                cm.setPrimaryClip(ClipData.newPlainText("VelvetAudio Party", text))
+                                onShowMessage("Copied room code: ${state.roomCode}")
                             }) {
                                 Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy", tint = Color.White)
                             }
                             IconButton(onClick = {
+                                val body = if (settings.mode == ListenTogetherMode.GLOBAL_RELAY) {
+                                    "Join my VelvetAudio Listen Together Worldwide Party!\nOpen Listen Together in VelvetAudio and enter Room Code: ${state.roomCode}"
+                                } else {
+                                    "Join my VelvetAudio Listen Together party!\nRoom Code: ${state.roomCode}\nServer: ${state.connectionAddress}"
+                                }
                                 val share = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        "Join my VelvetAudio Listen Together party!\nRoom Code: ${state.roomCode}\nServer: ${state.connectionAddress}"
-                                    )
+                                    putExtra(Intent.EXTRA_TEXT, body)
                                 }
                                 context.startActivity(Intent.createChooser(share, "Invite to Listen Together"))
                             }) {
@@ -186,21 +218,33 @@ fun ListenTogetherSheetContent(
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Host a Party", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        text = if (settings.mode == ListenTogetherMode.BUILT_IN_LAN)
-                            "Starts an instant WebSocket party on your phone over Wi-Fi/Hotspot (port ${settings.lanPort})."
-                        else
-                            "Creates a synced room on ${settings.customServerUrl}.",
+                        text = when (settings.mode) {
+                            ListenTogetherMode.GLOBAL_RELAY ->
+                                "Creates an encrypted Worldwide Party room. Friends anywhere in the world join instantly with just your 6-character code."
+                            ListenTogetherMode.BUILT_IN_LAN ->
+                                "Starts a local WebSocket party on your phone over Wi-Fi/Hotspot (port ${settings.lanPort})."
+                            ListenTogetherMode.CUSTOM_SERVER ->
+                                "Creates a synced room on ${settings.customServerUrl}."
+                        },
                         color = VelvetColors.TextSecondary,
                         fontSize = 12.sp
                     )
                     Button(
                         onClick = onCreateParty,
+                        enabled = !state.isConnecting,
                         colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Magenta),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        if (state.isConnecting && state.isHost) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
+                        } else {
+                            Icon(Icons.Rounded.GroupAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Create Party & Generate Code", fontWeight = FontWeight.Bold)
+                        Text(
+                            if (state.isConnecting && state.isHost) "Creating Room..." else "Create Party & Generate Code",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -211,31 +255,50 @@ fun ListenTogetherSheetContent(
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Join a Party", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Enter a friend's 6-character code to listen in real-time sync from anywhere in the world.",
+                        color = VelvetColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
                     OutlinedTextField(
                         value = joinCode,
-                        onValueChange = { joinCode = it.uppercase().take(6) },
+                        onValueChange = { joinCode = it.uppercase().filter { ch -> ch.isLetterOrDigit() }.take(6) },
                         label = { Text("6-Character Room Code") },
                         placeholder = { Text("e.g. K4M9P2") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
-                        value = joinHostAddress,
-                        onValueChange = { joinHostAddress = it },
-                        label = { Text("Host Address / WebSocket URL (for LAN or Custom)") },
-                        placeholder = { Text("e.g. ws://192.168.1.42:8765") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    TextButton(onClick = { showAdvancedJoin = !showAdvancedJoin }) {
+                        Text(
+                            if (showAdvancedJoin) "Hide LAN / Custom Server URL" else "Joining a LAN or Custom Server?",
+                            color = VelvetColors.TextSecondary,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (showAdvancedJoin) {
+                        OutlinedTextField(
+                            value = joinHostAddress,
+                            onValueChange = { joinHostAddress = it },
+                            label = { Text("Host Address / WebSocket URL (optional)") },
+                            placeholder = { Text("Leave blank for Worldwide Party, or ws://192.168.1.42:8765") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                     OutlinedButton(
+                        enabled = !state.isConnecting && joinCode.length >= 4,
                         onClick = {
                             if (joinCode.isNotBlank()) {
-                                onJoinParty(joinCode, joinHostAddress.takeIf { it.isNotBlank() })
+                                onJoinParty(joinCode, if (showAdvancedJoin) joinHostAddress.takeIf { it.isNotBlank() } else null)
                             }
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("Join Party", color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (state.isConnecting && !state.isHost) "Joining Room..." else "Join Party",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

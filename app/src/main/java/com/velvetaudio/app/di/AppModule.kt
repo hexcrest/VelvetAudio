@@ -2,6 +2,8 @@ package com.velvetaudio.app.di
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.velvetaudio.app.data.local.ProxySettings
 import com.velvetaudio.app.data.local.db.IemProfileDao
 import com.velvetaudio.app.data.local.db.LyricsCacheDao
@@ -93,11 +95,19 @@ object AppModule {
     @Provides
     @Singleton
     fun provideDatabase(@ApplicationContext context: Context): VelvetDatabase {
+        val purgeBadLyricsMigration = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DELETE FROM lyrics_cache")
+            }
+        }
         return Room.databaseBuilder(
             context,
             VelvetDatabase::class.java,
             "velvet_audio.db"
-        ).fallbackToDestructiveMigration().build()
+        )
+            .addMigrations(purgeBadLyricsMigration)
+            .fallbackToDestructiveMigration()
+            .build()
     }
 
     @Provides

@@ -36,31 +36,56 @@ class NetEaseLyricsProvider @Inject constructor(
 
         val searchJson = json.parseToJsonElement(searchBody).jsonObject
         val songs = searchJson["result"]?.jsonObject?.get("songs")?.jsonArray ?: return null
-        val bestSongId = songs.firstOrNull()?.jsonObject?.get("id")?.jsonPrimitive?.longOrNull
-            ?: return null
+        val targetArtist = track.artist.ifBlank { cleanArtist }
 
-        val lyricBody: String = httpClient.get("https://music.163.com/api/song/lyric") {
-            header("Referer", "https://music.163.com/")
-            parameter("id", bestSongId)
-            parameter("lv", "1")
-            parameter("tv", "1")
-        }.body()
+        val rankedSongIds = songs
+            .mapNotNull { el ->
+                val obj = el.jsonObject
+                val songId = obj["id"]?.jsonPrimitive?.longOrNull ?: return@mapNotNull null
+                val songTitle = obj["name"]?.jsonPrimitive?.contentOrNull ?: ""
+                val artistNames = obj["artists"]?.jsonArray
+                    ?.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }
+                    ?.joinToString(", ")
+                    .orEmpty()
+                val songDurMs = obj["duration"]?.jsonPrimitive?.longOrNull
+                val score = LyricsQueryCleaner.scoreMatch(
+                    candidateTitle = songTitle,
+                    candidateArtist = artistNames,
+                    candidateDurationMs = songDurMs,
+                    targetTitle = cleanTitle,
+                    targetArtist = targetArtist,
+                    targetDurationMs = track.durationMs
+                )
+                if (score >= 0) songId to score else null
+            }
+            .sortedByDescending { it.second }
+            .map { it.first }
 
-        val lyricJson = json.parseToJsonElement(lyricBody).jsonObject
-        val lrcText = lyricJson["lrc"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull
-        if (lrcText.isNullOrBlank()) return null
+        for (songId in rankedSongIds) {
+            val lyricBody: String = httpClient.get("https://music.163.com/api/song/lyric") {
+                header("Referer", "https://music.163.com/")
+                parameter("id", songId)
+                parameter("lv", "1")
+                parameter("tv", "1")
+            }.body()
 
-        val tLrcText = lyricJson["tlyric"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull
-        val (lines, hasWords) = LrcParser.parseLrc(lrcText, tLrcText)
-        if (lines.isEmpty()) return null
+            val lyricJson = json.parseToJsonElement(lyricBody).jsonObject
+            val lrcText = lyricJson["lrc"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull
+            if (lrcText.isNullOrBlank()) continue
 
-        return LyricsResult(
-            trackId = track.id,
-            sourceName = sourceName,
-            isSynced = true,
-            hasWordTiming = hasWords,
-            lines = lines,
-            plainText = lines.joinToString("\n") { it.text }
-        )
+            val tLrcText = lyricJson["tlyric"]?.jsonObject?.get("lyric")?.jsonPrimitive?.contentOrNull
+            val (lines, hasWords) = LrcParser.parseLrc(lrcText, tLrcText)
+            if (lines.isEmpty()) continue
+
+            return LyricsResult(
+                trackId = track.id,
+                sourceName = sourceName,
+                isSynced = true,
+                hasWordTiming = hasWords,
+                lines = lines,
+                plainText = lines.joinToString("\n") { it.text }
+            )
+        }
+        return null
     }
 }

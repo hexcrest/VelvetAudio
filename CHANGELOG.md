@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.1.0] - 2026-12-18
+
+### Added & Fixed
+- **Worldwide Listen Together Parties (`MqttGlobalRelayClient`):**
+  - Replaced same-Wi-Fi-only LAN defaults with **Global Party (Worldwide)** mode (`ListenTogetherMode.GLOBAL_RELAY`, TLS MQTT 3.1.1 over `broker.emqx.io:8883` with automatic `broker.hivemq.com:8883` fallback and HTTPS UTC clock-offset calibration).
+  - Create a party anywhere on the internet and share the generated 6-character room code (`K4M9P2`) with 2+ friends worldwide — no LAN IP, port forwarding, or external WebSocket server required.
+  - Fixed the Create Room button appearing unresponsive by surfacing immediate `isConnecting` progress indicators, visible error banners, socket reuse (`reuseAddress = true`) on LAN parties, and cleaner Join UI.
+- **Strict Lyrics Candidate Matching & Stale Cache Cleanup:**
+  - Added `LyricsQueryCleaner.scoreMatch()` / `isLikelyMatch()` across **LRCLIB**, **NetEase**, **KuGou**, and **Genius** to enforce normalized title, artist-name, and duration (±6–8 s) validation before accepting or caching lyrics — preventing completely different songs from matching by partial title.
+  - Added Room DB `Migration(1, 2)` (`velvet_audio.db` v2) to purge stale wrongly matched rows from `lyrics_cache` while preserving all playlists, likes, history, downloads, and IEM EQ profiles.
+
 ## [2.0.5] - 2026-12-18
 
 ### Fixed

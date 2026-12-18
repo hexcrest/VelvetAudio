@@ -43,7 +43,7 @@ VelvetAudio is strictly transparent about your audio signal path:
 - **Offline Downloads:** Saves audio streams, high-res cover artwork, and sidecar `.lrc` lyrics locally for seamless offline playback.
 
 ### Listen Together & Social Integrations
-- **Listen Together Parties:** Host or join synchronized listening sessions using a **6-character room code** with NTP-style clock offset synchronization (`positionMs + max(0, serverNow - anchorMs)`), RTT latency telemetry, live emoji reactions, and shared queue/transport controls. Supports both a **Built-in LAN / Hotspot WebSocket Server** (zero external setup) and any **Custom WebSocket Server**.
+- **Listen Together Parties (Worldwide + LAN + Custom):** Host or join synchronized listening sessions across the world using only a **6-character room code** over the **Global Worldwide Party Relay** (TLS MQTT 3.1.1 with UTC clock-offset calibration, RTT latency telemetry, live emoji reactions, and shared queue/transport controls) — plus a **Built-in LAN / Hotspot WebSocket Server** and any **Custom WebSocket Server**.
 - **Discord Rich Presence:** Real-time Discord Gateway WebSocket activity broadcasting track title, artist, and live timestamps.
 - **Last.fm & ListenBrainz:** Automatic Now Playing and scrobbling support.
 
@@ -68,7 +68,7 @@ VelvetAudio is strictly transparent about your audio signal path:
 `LyricsRepository` sequentially queries 6 providers with a **3.8-second timeout per provider**, returning the first valid synced result while holding the best plain-text fallback:
 
 1. **Local Cache / Sidecar `.lrc`** (Room DB + downloaded `.lrc`)
-2. **LRCLIB** (`/api/get` → `/api/search`, duration matched within `±2.5s`, `Lrclib-App-Id: VelvetAudio/1.0.0`)
+2. **LRCLIB** (`/api/get` → `/api/search`, strict title, artist & duration validation, `Lrclib-Client: VelvetAudio/2.1.0`)
 3. **NetEase Cloud Music** (track search + synced `.lrc` + toggleable translation lines)
 4. **KuGou Music** (duration-matched search + `.krc` XOR/zlib decryption for word-level timing & `.lrc`)
 5. **YouTube Music InnerTube** (`next` → `browse` lyrics tab)

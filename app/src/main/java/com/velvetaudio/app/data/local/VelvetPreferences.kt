@@ -35,6 +35,7 @@ enum class GlassIntensity(val label: String, val alphaMultiplier: Float) {
 }
 
 enum class ListenTogetherMode(val label: String) {
+    GLOBAL_RELAY("Global Party (Worldwide)"),
     BUILT_IN_LAN("Built-in LAN / Hotspot Server"),
     CUSTOM_SERVER("Custom WebSocket Server")
 }
@@ -90,7 +91,7 @@ data class SocialIntegrationsState(
 
 data class ListenTogetherSettings(
     val displayName: String = "Velvet Listener",
-    val mode: ListenTogetherMode = ListenTogetherMode.BUILT_IN_LAN,
+    val mode: ListenTogetherMode = ListenTogetherMode.GLOBAL_RELAY,
     val customServerUrl: String = "wss://listen.velvetaudio.app/ws",
     val lanPort: Int = 8765,
     val syncToleranceMs: Int = 450
@@ -237,7 +238,7 @@ class VelvetPreferences @Inject constructor(
         ListenTogetherSettings(
             displayName = prefs[Keys.LT_DISPLAY_NAME]?.takeIf { it.isNotBlank() } ?: "Velvet Listener",
             mode = runCatching { ListenTogetherMode.valueOf(prefs[Keys.LT_MODE] ?: "") }
-                .getOrDefault(ListenTogetherMode.BUILT_IN_LAN),
+                .getOrDefault(ListenTogetherMode.GLOBAL_RELAY),
             customServerUrl = prefs[Keys.LT_SERVER_URL]?.takeIf { it.isNotBlank() }
                 ?: "wss://listen.velvetaudio.app/ws",
             lanPort = (prefs[Keys.LT_LAN_PORT] ?: 8765).coerceIn(1024, 65535),

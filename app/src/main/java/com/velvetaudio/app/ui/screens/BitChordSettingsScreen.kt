@@ -356,7 +356,10 @@ fun BitChordSettingsScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
                             ListenTogetherMode.entries.forEach { mode ->
                                 FilterChip(
                                     selected = listenTogetherSettings.mode == mode,

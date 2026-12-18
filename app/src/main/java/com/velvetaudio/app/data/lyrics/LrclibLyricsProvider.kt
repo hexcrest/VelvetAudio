@@ -27,14 +27,15 @@ class LrclibLyricsProvider @Inject constructor(
 
     override suspend fun fetchLyrics(track: Track): LyricsResult? {
         val (cleanTitle, cleanArtist) = LyricsQueryCleaner.cleanTrack(track)
+        val targetArtist = track.artist.ifBlank { cleanArtist }
         val durationSec = (track.durationMs / 1000.0).takeIf { it > 5.0 }
 
         // 1. Direct /api/get only when we know the duration (LRCLIB requires duration on /api/get)
         if (durationSec != null) {
             val getObj = runCatching {
                 val text: String = httpClient.get("https://lrclib.net/api/get") {
-                    header("User-Agent", "VelvetAudio/2.0.5 (https://github.com/hexcrest/VelvetAudio)")
-                    header("Lrclib-Client", "VelvetAudio/2.0.5")
+                    header("User-Agent", "VelvetAudio/2.1.0 (https://github.com/hexcrest/VelvetAudio)")
+                    header("Lrclib-Client", "VelvetAudio/2.1.0")
                     parameter("track_name", cleanTitle)
                     parameter("artist_name", cleanArtist)
                     if (track.album.isNotBlank()) parameter("album_name", track.album)
@@ -43,7 +44,11 @@ class LrclibLyricsProvider @Inject constructor(
                 json.parseToJsonElement(text).jsonObject
             }.getOrNull()
 
-            getObj?.let { parseLrclibItem(track.id, it, durationSec) }?.let {
+            getObj?.let { obj ->
+                if (scoreLrclibCandidate(obj, cleanTitle, targetArtist, track.durationMs) >= 0) {
+                    parseLrclibItem(track.id, obj, durationSec)
+                } else null
+            }?.let {
                 if (it.isSynced) return it
             }
         }
@@ -54,31 +59,52 @@ class LrclibLyricsProvider @Inject constructor(
             .ifEmpty { searchLrclibFreeText("$cleanTitle $cleanArtist") }
         if (searchItems.isEmpty()) return null
 
-        // Always prefer SYNCED results first (duration-matched first, then any synced)
-        val syncedMatched = searchItems
-            .filter { item ->
-                val itemDur = item["duration"]?.jsonPrimitive?.doubleOrNull
-                durationSec == null || itemDur == null || abs(itemDur - durationSec) <= 4.5
-            }
-            .firstNotNullOfOrNull { parseLrclibItem(track.id, it, durationSec, syncedOnly = true) }
-        if (syncedMatched != null) return syncedMatched
+        // Strictly validate title, artist, and duration before picking best match
+        val rankedCandidates = searchItems
+            .map { obj -> obj to scoreLrclibCandidate(obj, cleanTitle, targetArtist, track.durationMs) }
+            .filter { it.second >= 0 }
+            .sortedByDescending { it.second }
+            .map { it.first }
+        if (rankedCandidates.isEmpty()) return null
 
-        val anySynced = searchItems.firstNotNullOfOrNull {
-            parseLrclibItem(track.id, it, targetDurationSec = null, syncedOnly = true)
+        // Prefer SYNCED results first, then plain lyrics fallback from validated candidates only
+        val syncedMatch = rankedCandidates.firstNotNullOfOrNull {
+            parseLrclibItem(track.id, it, durationSec, syncedOnly = true)
         }
-        if (anySynced != null) return anySynced
+        if (syncedMatch != null) return syncedMatch
 
-        // 3. Plain lyrics fallback
-        return searchItems.firstNotNullOfOrNull {
-            parseLrclibItem(track.id, it, targetDurationSec = null, syncedOnly = false)
+        return rankedCandidates.firstNotNullOfOrNull {
+            parseLrclibItem(track.id, it, durationSec, syncedOnly = false)
         }
+    }
+
+    private fun scoreLrclibCandidate(
+        obj: JsonObject,
+        targetTitle: String,
+        targetArtist: String,
+        targetDurationMs: Long
+    ): Int {
+        val candTitle = obj["trackName"]?.jsonPrimitive?.contentOrNull
+            ?: obj["name"]?.jsonPrimitive?.contentOrNull
+            ?: ""
+        val candArtist = obj["artistName"]?.jsonPrimitive?.contentOrNull ?: ""
+        val candDurMs = obj["duration"]?.jsonPrimitive?.doubleOrNull?.times(1000.0)?.toLong()
+        return LyricsQueryCleaner.scoreMatch(
+            candidateTitle = candTitle,
+            candidateArtist = candArtist,
+            candidateDurationMs = candDurMs,
+            targetTitle = targetTitle,
+            targetArtist = targetArtist,
+            targetDurationMs = targetDurationMs,
+            strictDurationToleranceMs = 6_000L
+        )
     }
 
     private suspend fun searchLrclib(title: String, artist: String?): List<JsonObject> {
         return runCatching {
             val text: String = httpClient.get("https://lrclib.net/api/search") {
-                header("User-Agent", "VelvetAudio/2.0.5 (https://github.com/hexcrest/VelvetAudio)")
-                header("Lrclib-Client", "VelvetAudio/2.0.5")
+                header("User-Agent", "VelvetAudio/2.1.0 (https://github.com/hexcrest/VelvetAudio)")
+                header("Lrclib-Client", "VelvetAudio/2.1.0")
                 parameter("track_name", title)
                 if (!artist.isNullOrBlank()) parameter("artist_name", artist)
             }.body()
@@ -89,8 +115,8 @@ class LrclibLyricsProvider @Inject constructor(
     private suspend fun searchLrclibFreeText(query: String): List<JsonObject> {
         return runCatching {
             val text: String = httpClient.get("https://lrclib.net/api/search") {
-                header("User-Agent", "VelvetAudio/2.0.5 (https://github.com/hexcrest/VelvetAudio)")
-                header("Lrclib-Client", "VelvetAudio/2.0.5")
+                header("User-Agent", "VelvetAudio/2.1.0 (https://github.com/hexcrest/VelvetAudio)")
+                header("Lrclib-Client", "VelvetAudio/2.1.0")
                 parameter("q", query)
             }.body()
             json.parseToJsonElement(text).jsonArray.mapNotNull { it as? JsonObject }
@@ -104,7 +130,7 @@ class LrclibLyricsProvider @Inject constructor(
         syncedOnly: Boolean = false
     ): LyricsResult? {
         val itemDur = obj["duration"]?.jsonPrimitive?.doubleOrNull
-        if (targetDurationSec != null && itemDur != null && abs(itemDur - targetDurationSec) > 5.0) {
+        if (targetDurationSec != null && itemDur != null && abs(itemDur - targetDurationSec) > 6.0) {
             return null
         }
 

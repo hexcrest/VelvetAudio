@@ -11,7 +11,7 @@ import androidx.room.RoomDatabase
         LyricsCacheEntity::class,
         IemProfileEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class VelvetDatabase : RoomDatabase() {

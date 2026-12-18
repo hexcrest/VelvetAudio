@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0] - 2026-12-18
+
+### Added
+- **Per-Song Lyrics Provider Picker (`LyricsRepository.probeAllProviders` + `KineticLyricsView`):**
+  - Tap the **`Lyrics • <Source> ▾`** pill (or **Choose Provider** button) on any track to inspect and compare availability across **LRCLIB**, **NetEase**, **KuGou**, **YouTube Music**, **Genius**, and **Local `.lrc`** side-by-side (`Word-by-Word`, `Synced`, `Plain`, line count, and snippet preview).
+  - Switching a provider updates lyrics immediately and saves your preferred provider per `trackId` in `VelvetPreferences` (with an **Auto (Best Synced)** reset option).
+
 ## [2.2.0] - 2026-12-18
 
 ### Added & Fixed

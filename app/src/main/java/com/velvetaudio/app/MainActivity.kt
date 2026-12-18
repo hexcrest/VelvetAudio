@@ -159,6 +159,8 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
     val authState by viewModel.authState.collectAsState()
     val lyrics by viewModel.lyricsState.collectAsState()
     val lyricsLoading by viewModel.lyricsLoading.collectAsState()
+    val lyricsProviderOptions by viewModel.lyricsProviderOptions.collectAsState()
+    val selectedLyricsProvider by viewModel.selectedLyricsProvider.collectAsState()
     val lyricsSyncOffsetMs by viewModel.lyricsSyncOffsetMs.collectAsState()
     val tasteRecommendations by viewModel.tasteRecommendations.collectAsState()
     val paletteColors by viewModel.paletteColors.collectAsState()
@@ -453,6 +455,10 @@ fun VelvetAppRoot(viewModel: MainViewModel) {
                 lyricsSyncOffsetMs = lyricsSyncOffsetMs,
                 onAdjustLyricsOffset = viewModel::adjustLyricsOffset,
                 onResetLyricsOffset = viewModel::resetLyricsOffset,
+                lyricsProviderOptions = lyricsProviderOptions,
+                selectedLyricsProvider = selectedLyricsProvider,
+                onOpenLyricsProviderPicker = viewModel::loadAvailableLyricsProviders,
+                onSelectLyricsProvider = viewModel::selectLyricsProvider,
                 onApplyProfile = viewModel::applyIemProfile,
                 onUpdateBand = viewModel::updatePeqBand,
                 onUpdateDspUtilities = viewModel::updateDspUtilities,

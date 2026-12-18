@@ -13,6 +13,7 @@ import com.velvetaudio.app.domain.model.PeqBand
 import com.velvetaudio.app.domain.model.defaultFlatBands
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -174,6 +175,7 @@ class VelvetPreferences @Inject constructor(
         val BYPASS_DSP = booleanPreferencesKey("dsp_bypass_all")
         val BIT_PERFECT = booleanPreferencesKey("dsp_bit_perfect")
         val AUTO_APPLY_IEM = booleanPreferencesKey("dsp_auto_apply_iem")
+        val PREFERRED_LYRICS_PROVIDERS = stringPreferencesKey("preferred_lyrics_providers_json")
     }
 
     val authState: Flow<AuthState> = context.velvetDataStore.data.map { prefs ->
@@ -412,5 +414,30 @@ class VelvetPreferences @Inject constructor(
 
     suspend fun setBitPerfectEnabled(enabled: Boolean) {
         context.velvetDataStore.edit { it[Keys.BIT_PERFECT] = enabled }
+    }
+
+    suspend fun getPreferredLyricsProvider(trackId: String): String? {
+        if (trackId.isBlank()) return null
+        val raw = context.velvetDataStore.data.first()[Keys.PREFERRED_LYRICS_PROVIDERS] ?: return null
+        val map = runCatching { json.decodeFromString<Map<String, String>>(raw) }.getOrNull() ?: return null
+        return map[trackId]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun setPreferredLyricsProvider(trackId: String, sourceName: String?) {
+        if (trackId.isBlank()) return
+        context.velvetDataStore.edit { prefs ->
+            val raw = prefs[Keys.PREFERRED_LYRICS_PROVIDERS]
+            val map = runCatching { json.decodeFromString<LinkedHashMap<String, String>>(raw.orEmpty()) }
+                .getOrElse { linkedMapOf() }
+            map.remove(trackId)
+            if (!sourceName.isNullOrBlank()) {
+                map[trackId] = sourceName
+            }
+            while (map.size > 250) {
+                val oldestKey = map.keys.firstOrNull() ?: break
+                map.remove(oldestKey)
+            }
+            prefs[Keys.PREFERRED_LYRICS_PROVIDERS] = json.encodeToString(map)
+        }
     }
 }

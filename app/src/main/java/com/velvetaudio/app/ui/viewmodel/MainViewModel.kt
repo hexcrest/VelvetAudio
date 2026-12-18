@@ -23,6 +23,7 @@ import com.velvetaudio.app.data.local.ProxySettings
 import com.velvetaudio.app.data.local.SocialIntegrationsState
 import com.velvetaudio.app.data.local.VelvetPreferences
 import com.velvetaudio.app.data.local.db.PlaylistEntity
+import com.velvetaudio.app.data.lyrics.LyricsProviderOption
 import com.velvetaudio.app.data.lyrics.LyricsRepository
 import com.velvetaudio.app.data.remote.innertube.YouTubeLibraryBundle
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository
@@ -173,10 +174,17 @@ class MainViewModel @Inject constructor(
     private val _lyricsLoading = MutableStateFlow(false)
     val lyricsLoading: StateFlow<Boolean> = _lyricsLoading.asStateFlow()
 
+    private val _lyricsProviderOptions = MutableStateFlow<List<LyricsProviderOption>>(emptyList())
+    val lyricsProviderOptions: StateFlow<List<LyricsProviderOption>> = _lyricsProviderOptions.asStateFlow()
+
+    private val _selectedLyricsProvider = MutableStateFlow<String?>(null)
+    val selectedLyricsProvider: StateFlow<String?> = _selectedLyricsProvider.asStateFlow()
+
     private val _lyricsSyncOffsetMs = MutableStateFlow(0L)
     val lyricsSyncOffsetMs: StateFlow<Long> = _lyricsSyncOffsetMs.asStateFlow()
     private val perTrackLyricsOffset = ConcurrentHashMap<String, Long>()
     private var lyricsJob: Job? = null
+    private var lyricsProbeJob: Job? = null
     private var tasteJob: Job? = null
 
     private val _tasteRecommendations = MutableStateFlow(TasteRecommendationsState(isLoading = true))
@@ -229,13 +237,19 @@ class MainViewModel @Inject constructor(
                 .collect { track ->
                     if (track == null) {
                         lyricsJob?.cancel()
+                        lyricsProbeJob?.cancel()
                         _lyricsState.value = null
+                        _lyricsProviderOptions.value = emptyList()
+                        _selectedLyricsProvider.value = null
                         _lyricsSyncOffsetMs.value = 0L
                         _paletteColors.value = ArtworkPaletteColors()
                     } else {
                         _lyricsSyncOffsetMs.value = perTrackLyricsOffset[track.id] ?: 0L
                         val existing = _lyricsState.value
                         if (existing == null || existing.trackId != track.id) {
+                            lyricsProbeJob?.cancel()
+                            _lyricsProviderOptions.value = emptyList()
+                            _selectedLyricsProvider.value = null
                             _lyricsState.value = null
                             startLyricsLoad(track, forceRefresh = false)
                             launch { extractPaletteFromArtwork(track.artworkUrl) }
@@ -661,6 +675,55 @@ class MainViewModel @Inject constructor(
     fun refreshLyrics() {
         val track = playbackState.value.currentTrack ?: return
         startLyricsLoad(track, forceRefresh = true)
+    }
+
+    fun loadAvailableLyricsProviders() {
+        val track = playbackState.value.currentTrack ?: return
+        val durMs = playbackState.value.durationMs
+        val effectiveTrack = if (track.durationMs <= 0L && durMs > 5000L) track.copy(durationMs = durMs) else track
+        lyricsProbeJob?.cancel()
+        lyricsProbeJob = viewModelScope.launch {
+            _selectedLyricsProvider.value = preferences.getPreferredLyricsProvider(effectiveTrack.id)
+            lyricsRepository.probeAllProviders(effectiveTrack) { options ->
+                if (playbackState.value.currentTrack?.id == effectiveTrack.id) {
+                    _lyricsProviderOptions.value = options
+                }
+            }
+        }
+    }
+
+    fun selectLyricsProvider(sourceName: String?) {
+        val track = playbackState.value.currentTrack ?: return
+        val durMs = playbackState.value.durationMs
+        val effectiveTrack = if (track.durationMs <= 0L && durMs > 5000L) track.copy(durationMs = durMs) else track
+        viewModelScope.launch {
+            preferences.setPreferredLyricsProvider(effectiveTrack.id, sourceName)
+            _selectedLyricsProvider.value = sourceName
+            if (sourceName == null) {
+                showMessage("Lyrics source set to Auto (Best Synced)")
+                startLyricsLoad(effectiveTrack, forceRefresh = false)
+            } else {
+                val cachedFromProbe = _lyricsProviderOptions.value
+                    .firstOrNull { it.sourceName.equals(sourceName, ignoreCase = true) }
+                    ?.result
+                if (cachedFromProbe != null) {
+                    _lyricsState.value = cachedFromProbe
+                    showMessage("Switched lyrics to $sourceName")
+                } else {
+                    _lyricsLoading.value = true
+                    val fetched = lyricsRepository.fetchFromSpecificProvider(effectiveTrack, sourceName, forceRefresh = true)
+                    if (playbackState.value.currentTrack?.id == effectiveTrack.id) {
+                        if (fetched != null) {
+                            _lyricsState.value = fetched
+                            showMessage("Switched lyrics to $sourceName")
+                        } else {
+                            showMessage("No lyrics found on $sourceName for this track")
+                        }
+                    }
+                    _lyricsLoading.value = false
+                }
+            }
+        }
     }
 
     fun adjustLyricsOffset(deltaMs: Long) {

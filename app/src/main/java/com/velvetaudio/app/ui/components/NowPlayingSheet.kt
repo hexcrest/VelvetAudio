@@ -87,6 +87,7 @@ import com.velvetaudio.app.audio.PlaybackUiState
 import com.velvetaudio.app.data.local.AppearancePreferences
 import com.velvetaudio.app.data.local.DspSettingsState
 import com.velvetaudio.app.data.local.PlaybackPreferences
+import com.velvetaudio.app.data.lyrics.LyricsProviderOption
 import com.velvetaudio.app.domain.model.AudioSourceType
 import com.velvetaudio.app.domain.model.ConnectedAudioDevice
 import com.velvetaudio.app.domain.model.IemProfile
@@ -131,6 +132,10 @@ fun NowPlayingScreen(
     lyricsSyncOffsetMs: Long = 0L,
     onAdjustLyricsOffset: (Long) -> Unit = {},
     onResetLyricsOffset: () -> Unit = {},
+    lyricsProviderOptions: List<LyricsProviderOption> = emptyList(),
+    selectedLyricsProvider: String? = null,
+    onOpenLyricsProviderPicker: () -> Unit = {},
+    onSelectLyricsProvider: (String?) -> Unit = {},
     onApplyProfile: (IemProfile) -> Unit,
     onUpdateBand: (Int, Float?, Float?, Float?, Boolean?) -> Unit,
     onUpdateDspUtilities: (Float?, Boolean?, Float?, Float?, Boolean?, Boolean?) -> Unit,
@@ -305,6 +310,10 @@ fun NowPlayingScreen(
                                 syncOffsetMs = lyricsSyncOffsetMs,
                                 onAdjustSyncOffset = onAdjustLyricsOffset,
                                 onResetSyncOffset = onResetLyricsOffset,
+                                providerOptions = lyricsProviderOptions,
+                                selectedProviderOverride = selectedLyricsProvider,
+                                onOpenProviderPicker = onOpenLyricsProviderPicker,
+                                onSelectProvider = onSelectLyricsProvider,
                                 modifier = Modifier.weight(1f)
                             )
                         }

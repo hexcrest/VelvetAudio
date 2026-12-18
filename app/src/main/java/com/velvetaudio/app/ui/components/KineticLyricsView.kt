@@ -27,19 +27,27 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,9 +80,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.velvetaudio.app.data.lyrics.LyricsProviderOption
 import com.velvetaudio.app.domain.model.LyricLine
 import com.velvetaudio.app.domain.model.LyricWord
 import com.velvetaudio.app.domain.model.LyricsResult
@@ -83,6 +93,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlin.math.abs
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KineticLyricsView(
     lyrics: LyricsResult?,
@@ -100,6 +111,10 @@ fun KineticLyricsView(
     syncOffsetMs: Long = 0L,
     onAdjustSyncOffset: (Long) -> Unit = {},
     onResetSyncOffset: () -> Unit = {},
+    providerOptions: List<LyricsProviderOption> = emptyList(),
+    selectedProviderOverride: String? = null,
+    onOpenProviderPicker: () -> Unit = {},
+    onSelectProvider: (String?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // Keep screen awake ONLY while Lyrics Mode is active; restore previous flag immediately on exit.
@@ -116,6 +131,7 @@ fun KineticLyricsView(
     val listState = rememberLazyListState()
     var manualScrollPauseUntil by remember { mutableLongStateOf(0L) }
     var isManualMode by remember { mutableStateOf(false) }
+    var showProviderSheet by remember { mutableStateOf(false) }
 
     // Continuous 120Hz phase-locked playhead so word glow glides smoothly without 80ms step jitter
     var smoothPositionMs by remember { mutableLongStateOf(positionMs) }
@@ -243,18 +259,35 @@ fun KineticLyricsView(
                     textAlign = TextAlign.Center
                 )
                 Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    onClick = onRefreshLyrics,
-                    shape = CircleShape,
-                    color = VelvetColors.GlassSurface
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        onClick = onRefreshLyrics,
+                        shape = CircleShape,
+                        color = VelvetColors.GlassSurface
                     ) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text("Retry Search", color = Color.White, fontSize = 13.sp)
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text("Retry Search", color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+                    Surface(
+                        onClick = {
+                            onOpenProviderPicker()
+                            showProviderSheet = true
+                        },
+                        shape = CircleShape,
+                        color = glowColor.copy(alpha = 0.35f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Choose Provider", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -432,21 +465,36 @@ fun KineticLyricsView(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
+                    onClick = {
+                        onOpenProviderPicker()
+                        showProviderSheet = true
+                    },
                     shape = RoundedCornerShape(50),
-                    color = Color.Black.copy(alpha = 0.45f)
+                    color = Color.Black.copy(alpha = 0.55f)
                 ) {
-                    Text(
-                        text = buildString {
-                            append("Lyrics • ${lyrics.sourceName}")
-                            if (lyrics.hasWordTiming) append(" • Syllable Sync")
-                            else if (lyrics.isSynced) append(" • Synced")
-                            else append(" • Plain")
-                        },
-                        color = VelvetColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp)
+                    ) {
+                        Text(
+                            text = buildString {
+                                append("Lyrics • ${lyrics.sourceName}")
+                                if (lyrics.hasWordTiming) append(" • Syllable Sync")
+                                else if (lyrics.isSynced) append(" • Synced")
+                                else append(" • Plain")
+                            },
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.size(4.dp))
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Change lyrics provider",
+                            tint = VelvetColors.TextSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -525,6 +573,151 @@ fun KineticLyricsView(
                             modifier = Modifier.size(17.dp)
                         )
                     }
+                }
+            }
+        }
+
+        if (showProviderSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showProviderSheet = false },
+                sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                containerColor = Color(0xFF141420)
+            ) {
+                val activeSource = lyrics?.sourceName
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Choose Lyrics Provider",
+                        color = Color.White,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Compare synced, syllable-by-syllable, and plain lyrics across sources for this song.",
+                        color = VelvetColors.TextSecondary,
+                        fontSize = 12.sp
+                    )
+
+                    val isAutoActive = selectedProviderOverride == null
+                    Surface(
+                        onClick = {
+                            onSelectProvider(null)
+                            showProviderSheet = false
+                        },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isAutoActive) glowColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Auto (Best Synced)", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(
+                                    "Automatically picks the best synced source (default)",
+                                    color = VelvetColors.TextSecondary,
+                                    fontSize = 12.sp
+                                )
+                            }
+                            if (isAutoActive) {
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = "Selected", tint = VelvetColors.LosslessEmerald, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                    }
+
+                    val displayOptions = providerOptions.ifEmpty {
+                        listOf("LRCLIB", "NetEase", "KuGou", "YouTube Music", "Genius").map {
+                            LyricsProviderOption(sourceName = it, isChecking = true)
+                        }
+                    }
+
+                    displayOptions.forEach { option ->
+                        val res = option.result
+                        val isSelected = selectedProviderOverride?.equals(option.sourceName, ignoreCase = true) == true ||
+                            (selectedProviderOverride == null && activeSource?.equals(option.sourceName, ignoreCase = true) == true)
+                        val statusBadge = when {
+                            option.isChecking -> "Checking..."
+                            res == null -> "Unavailable"
+                            res.hasWordTiming -> "Word-by-Word • ${res.lines.size} lines"
+                            res.isSynced -> "Synced • ${res.lines.size} lines"
+                            else -> "Plain text • ${res.lines.size} lines"
+                        }
+                        val statusColor = when {
+                            option.isChecking -> VelvetColors.TextSecondary
+                            res == null -> Color(0xFF6B7280)
+                            res.hasWordTiming -> VelvetColors.GoldAccent
+                            res.isSynced -> VelvetColors.LosslessEmerald
+                            else -> VelvetColors.TextSecondary
+                        }
+                        val snippet = res?.lines
+                            ?.firstOrNull { it.text.isNotBlank() }
+                            ?.text
+                            ?.take(64)
+
+                        Surface(
+                            onClick = {
+                                if (!option.isChecking) {
+                                    onSelectProvider(option.sourceName)
+                                    showProviderSheet = false
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            color = if (isSelected) glowColor.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            text = option.sourceName,
+                                            color = if (res == null && !option.isChecking) VelvetColors.TextSecondary else Color.White,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 14.sp
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = Color.Black.copy(alpha = 0.38f)
+                                        ) {
+                                            Text(
+                                                text = statusBadge,
+                                                color = statusColor,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    if (!snippet.isNullOrBlank()) {
+                                        Text(
+                                            text = "\"$snippet…\"",
+                                            color = VelvetColors.TextSecondary,
+                                            fontSize = 11.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                if (option.isChecking) {
+                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = VelvetColors.Magenta)
+                                } else if (isSelected) {
+                                    Icon(Icons.Rounded.CheckCircle, contentDescription = "Active", tint = VelvetColors.LosslessEmerald, modifier = Modifier.size(20.dp))
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(18.dp))
                 }
             }
         }

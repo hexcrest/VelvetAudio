@@ -215,6 +215,7 @@ class MainViewModel @Inject constructor(
                     } else {
                         val existing = _lyricsState.value
                         if (existing == null || existing.trackId != track.id) {
+                            _lyricsState.value = null
                             launch { loadLyricsForTrack(track) }
                             launch { extractPaletteFromArtwork(track.artworkUrl) }
                         } else if (!existing.isSynced) {
@@ -328,7 +329,7 @@ class MainViewModel @Inject constructor(
 
     fun shuffleQueue(tracks: List<Track>) {
         if (tracks.isEmpty()) return
-        playbackController.playQueue(tracks.shuffled(), 0)
+        playbackController.playQueue(tracks.shuffled(), 0, shuffle = true)
     }
 
     fun remixPlaylist(tracks: List<Track>) {

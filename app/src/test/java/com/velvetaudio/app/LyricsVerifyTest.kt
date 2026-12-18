@@ -4,7 +4,9 @@ import com.velvetaudio.app.data.lyrics.KuGouLyricsProvider
 import com.velvetaudio.app.data.lyrics.LrcParser
 import com.velvetaudio.app.data.lyrics.LrclibLyricsProvider
 import com.velvetaudio.app.data.lyrics.LyricsQueryCleaner
+import com.velvetaudio.app.domain.model.LyricLine
 import com.velvetaudio.app.domain.model.Track
+import com.velvetaudio.app.ui.components.synthesizeWordTimings
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.runBlocking
@@ -76,5 +78,13 @@ class LyricsVerifyTest {
 
         val (parsedLines, _) = LrcParser.parseLrc("[00:10.50]First line\n[00:15.00]Second line")
         assert(parsedLines.size == 2 && parsedLines[0].startTimeMs == 10_500L)
+
+        // Verify word timing spans ~94% of a 5-second line instead of cutting short at ~1.7s
+        val longLine = LyricLine(startTimeMs = 10_000L, endTimeMs = 15_000L, text = "I said ooh I'm blinded by the lights")
+        val words = synthesizeWordTimings(longLine)
+        assert(words.size >= 6)
+        assert(words.last().endTimeMs >= 14_400L) {
+            "Expected words to span full line near 14,700ms, got ${words.last().endTimeMs}"
+        }
     }
 }

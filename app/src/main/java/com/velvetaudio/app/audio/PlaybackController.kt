@@ -76,6 +76,7 @@ class PlaybackController @Inject constructor(
     private var crossfadeTriggeredForId: String? = null
     private var fadeInJob: Job? = null
     private var retriedTrackId: String? = null
+    private val shuffleHistory = ArrayDeque<Int>()
 
     init {
         connectService()
@@ -199,28 +200,44 @@ class PlaybackController @Inject constructor(
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val idx = mc.currentMediaItemIndex
-                val queue = _state.value.queue
-                val track = queue.getOrNull(idx)
-                _state.update {
-                    it.copy(
-                        currentTrack = track,
-                        currentIndex = idx,
-                        durationMs = mc.duration.coerceAtLeast(track?.durationMs ?: 0L)
-                    )
+                val mediaId = mediaItem?.mediaId
+                val st = _state.value
+                // Note: playIndexInternal loads a single MediaItem into ExoPlayer, so mc.currentMediaItemIndex is 0.
+                // Never overwrite currentTrack/currentIndex with queue[0]; resolve by mediaId instead.
+                if (!mediaId.isNullOrBlank()) {
+                    if (st.currentTrack?.id == mediaId) {
+                        val dur = mc.duration
+                        if (dur > 0L) {
+                            _state.update { it.copy(durationMs = dur) }
+                        }
+                        return
+                    }
+                    val matchedIdx = st.queue.indexOfFirst { it.id == mediaId }
+                    if (matchedIdx >= 0) {
+                        val track = st.queue[matchedIdx]
+                        _state.update {
+                            it.copy(
+                                currentTrack = track,
+                                currentIndex = matchedIdx,
+                                durationMs = mc.duration.coerceAtLeast(track.durationMs)
+                            )
+                        }
+                    }
                 }
             }
         })
     }
 
-    fun playQueue(tracks: List<Track>, startIndex: Int = 0) {
+    fun playQueue(tracks: List<Track>, startIndex: Int = 0, shuffle: Boolean? = null) {
         if (tracks.isEmpty()) return
         val safeIdx = startIndex.coerceIn(0, tracks.lastIndex)
+        shuffleHistory.clear()
         _state.update {
             it.copy(
                 queue = tracks,
                 currentIndex = safeIdx,
                 currentTrack = tracks[safeIdx],
+                shuffleEnabled = shuffle ?: it.shuffleEnabled,
                 errorMessage = null
             )
         }
@@ -286,17 +303,12 @@ class PlaybackController @Inject constructor(
 
     fun skipNext() {
         val st = _state.value
-        if (st.queue.isEmpty()) return
-        val nextIdx = if (st.shuffleEnabled && st.queue.size > 1) {
-            (st.queue.indices - st.currentIndex).random()
-        } else {
-            st.currentIndex + 1
+        val nextIdx = pickNextIndex(st) ?: return
+        if (st.currentIndex in st.queue.indices) {
+            shuffleHistory.addLast(st.currentIndex)
+            while (shuffleHistory.size > 50) shuffleHistory.removeFirst()
         }
-        if (nextIdx in st.queue.indices) {
-            playIndexInternal(nextIdx, isCrossfade = false)
-        } else if (st.repeatMode == Player.REPEAT_MODE_ALL) {
-            playIndexInternal(0, isCrossfade = false)
-        }
+        playIndexInternal(nextIdx, isCrossfade = false)
     }
 
     fun skipPrevious() {
@@ -307,11 +319,31 @@ class PlaybackController @Inject constructor(
         }
         val st = _state.value
         if (st.queue.isEmpty()) return
-        val prevIdx = st.currentIndex - 1
+        val prevIdx = if (st.shuffleEnabled && shuffleHistory.isNotEmpty()) {
+            shuffleHistory.removeLast()
+        } else {
+            st.currentIndex - 1
+        }
         if (prevIdx in st.queue.indices) {
             playIndexInternal(prevIdx, isCrossfade = false)
         } else {
             seekTo(0L)
+        }
+    }
+
+    private fun pickNextIndex(st: PlaybackUiState): Int? {
+        if (st.queue.isEmpty()) return null
+        if (st.shuffleEnabled && st.queue.size > 1) {
+            val recent = shuffleHistory.takeLast(minOf(4, st.queue.size - 1)).toSet()
+            val candidates = st.queue.indices.filter { it != st.currentIndex && it !in recent }
+                .ifEmpty { st.queue.indices.filter { it != st.currentIndex } }
+            return candidates.randomOrNull()
+        }
+        val sequential = st.currentIndex + 1
+        return when {
+            sequential in st.queue.indices -> sequential
+            st.repeatMode == Player.REPEAT_MODE_ALL -> 0
+            else -> null
         }
     }
 
@@ -537,8 +569,8 @@ class PlaybackController @Inject constructor(
 
         val st = _state.value
         val current = st.currentTrack ?: return
-        val hasNext = st.currentIndex + 1 < st.queue.size || st.repeatMode == Player.REPEAT_MODE_ALL
-        if (!hasNext || st.repeatMode == Player.REPEAT_MODE_ONE) return
+        if (st.repeatMode == Player.REPEAT_MODE_ONE) return
+        val nextIdx = pickNextIndex(st) ?: return
 
         val windowMs = crossfadeSec * 1000L
         val remainingMs = durMs - posMs
@@ -547,7 +579,10 @@ class PlaybackController @Inject constructor(
             mc.volume = cos(progress * Math.PI / 2.0).toFloat().coerceIn(0.05f, 1f)
             if (remainingMs <= 450L && crossfadeTriggeredForId != current.id) {
                 crossfadeTriggeredForId = current.id
-                val nextIdx = if (st.currentIndex + 1 < st.queue.size) st.currentIndex + 1 else 0
+                if (st.currentIndex in st.queue.indices) {
+                    shuffleHistory.addLast(st.currentIndex)
+                    while (shuffleHistory.size > 50) shuffleHistory.removeFirst()
+                }
                 playIndexInternal(nextIdx, isCrossfade = true)
             }
         }

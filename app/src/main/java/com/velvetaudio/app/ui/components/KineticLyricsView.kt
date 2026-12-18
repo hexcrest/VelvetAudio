@@ -1,6 +1,7 @@
 package com.velvetaudio.app.ui.components
 
 import android.os.Build
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -101,18 +102,34 @@ fun KineticLyricsView(
     var manualScrollPauseUntil by remember { mutableLongStateOf(0L) }
     var isManualMode by remember { mutableStateOf(false) }
 
-    // 120Hz frame-interpolated playhead so word glow sweeps smoothly every frame
+    // Continuous 120Hz phase-locked playhead so word glow glides smoothly without 80ms step jitter
     var smoothPositionMs by remember { mutableLongStateOf(positionMs) }
-    LaunchedEffect(positionMs, isPlaying) {
-        smoothPositionMs = positionMs
-        if (isPlaying) {
-            val basePos = positionMs
-            var startFrame = 0L
-            while (isActive) {
-                withFrameMillis { frameMs ->
-                    if (startFrame == 0L) startFrame = frameMs
-                    smoothPositionMs = basePos + (frameMs - startFrame)
-                }
+    var anchorPosMs by remember { mutableLongStateOf(positionMs) }
+    var anchorSystemMs by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    var anchoredTrackId by remember { mutableStateOf(lyrics?.trackId) }
+
+    LaunchedEffect(positionMs, isPlaying, lyrics?.trackId) {
+        val now = SystemClock.uptimeMillis()
+        val estimated = if (isPlaying) anchorPosMs + (now - anchorSystemMs) else anchorPosMs
+        val drift = positionMs - estimated
+        if (anchoredTrackId != lyrics?.trackId || !isPlaying || abs(drift) > 160L) {
+            anchoredTrackId = lyrics?.trackId
+            anchorPosMs = positionMs
+            anchorSystemMs = now
+            smoothPositionMs = positionMs
+        } else {
+            // Softly pull phase drift toward ExoPlayer's position without resetting frame clock
+            anchorPosMs = estimated + (drift * 0.35f).toLong()
+            anchorSystemMs = now
+        }
+    }
+
+    LaunchedEffect(isPlaying, lyrics?.trackId) {
+        if (!isPlaying) return@LaunchedEffect
+        while (isActive) {
+            withFrameMillis {
+                val now = SystemClock.uptimeMillis()
+                smoothPositionMs = (anchorPosMs + (now - anchorSystemMs)).coerceAtLeast(0L)
             }
         }
     }
@@ -363,10 +380,14 @@ fun KineticLyricsView(
                         }
                     }
 
-                    // Interlude dots after this line if gap to next vocal > 4 seconds
+                    // Interlude dots after this line only after vocals finish AND gap to next vocal > 4 seconds
                     val nextLine = lines.getOrNull(index + 1)
                     if (interludeDotsEnabled && lyrics.isSynced && nextLine != null) {
-                        val gapStart = if (line.words.isNotEmpty()) line.words.last().endTimeMs else (line.startTimeMs + 2800L)
+                        val gapStart = if (line.words.isNotEmpty()) {
+                            line.words.last().endTimeMs
+                        } else {
+                            synthesizeWordTimings(line).lastOrNull()?.endTimeMs ?: line.endTimeMs
+                        }
                         val gapDuration = nextLine.startTimeMs - gapStart
                         val inGap = gapDuration > 4000L && effectivePos in gapStart until nextLine.startTimeMs
                         AnimatedVisibility(
@@ -483,25 +504,40 @@ private fun ActiveGlowingLyricLine(
 }
 
 /**
- * Distributes phrase duration proportionally across words when an .lrc file has line-level
- * timestamps so wrapped multi-line lyrics still illuminate word-by-word smoothly.
+ * Distributes the full sung line span proportionally across words when an .lrc file has line-level
+ * timestamps, matching natural vocal pacing instead of rushing ahead and stalling mid-line.
  */
-private fun synthesizeWordTimings(line: LyricLine): List<LyricWord> {
+internal fun synthesizeWordTimings(line: LyricLine): List<LyricWord> {
     val tokens = Regex("""\S+\s*""").findAll(line.text).map { it.value }.toList()
     if (tokens.isEmpty()) return listOf(LyricWord(line.text, line.startTimeMs, line.endTimeMs))
 
     val rawSpan = (line.endTimeMs - line.startTimeMs).coerceAtLeast(900L)
-    val estimatedVocalSpan = maxOf(1600L, line.text.length * 68L)
-    val phraseDur = minOf(rawSpan, estimatedVocalSpan).coerceAtLeast(800L)
-    val totalChars = tokens.sumOf { it.trim().length.coerceAtLeast(1) }.coerceAtLeast(1)
+    val phraseDur = if (rawSpan <= 8_500L) {
+        // Normal lyric line: spread vocals smoothly across ~94% of the interval until the next line
+        val breathGap = (rawSpan * 0.06f).toLong().coerceIn(80L, 300L)
+        (rawSpan - breathGap).coerceAtLeast(750L)
+    } else {
+        // Pre-interlude line (>8.5s gap): give full natural vocal sustain before interlude dots appear
+        val estimatedVocalSpan = (tokens.size * 440L + line.text.length * 85L).coerceIn(3600L, 7800L)
+        minOf(rawSpan - 500L, estimatedVocalSpan).coerceAtLeast(1200L)
+    }
+
+    val weights = tokens.map { token ->
+        val trimmed = token.trim()
+        val charWeight = trimmed.length.coerceAtLeast(1).toFloat() + 1.2f
+        val lastCh = trimmed.lastOrNull()
+        val endsWithPause = lastCh != null && lastCh in charArrayOf(',', '.', '!', '?', ';', ':', '…')
+        if (endsWithPause) charWeight * 1.22f else charWeight
+    }
+    val totalWeight = weights.sum().coerceAtLeast(1f)
 
     var cursor = line.startTimeMs
     return tokens.mapIndexed { idx, token ->
-        val weight = token.trim().length.coerceAtLeast(1).toFloat() / totalChars.toFloat()
+        val ratio = weights[idx] / totalWeight
         val wDur = if (idx == tokens.lastIndex) {
-            (line.startTimeMs + phraseDur - cursor).coerceAtLeast(120L)
+            (line.startTimeMs + phraseDur - cursor).coerceAtLeast(140L)
         } else {
-            (phraseDur * weight).toLong().coerceAtLeast(90L)
+            (phraseDur * ratio).toLong().coerceAtLeast(110L)
         }
         val word = LyricWord(text = token, startTimeMs = cursor, endTimeMs = cursor + wDur)
         cursor += wDur
@@ -515,7 +551,12 @@ private fun SweepGlowText(
     sweepProgress: Float,
     glowColor: Color
 ) {
-    val activeAlphaGlow = 0.25f + 0.75f * sweepProgress
+    val t = sweepProgress.coerceIn(0f, 1f)
+    // Smooth Hermite easing for liquid Apple Music Sing word illumination
+    val easedProgress = t * t * (3f - 2f * t)
+    val activeGlow = if (t in 0.01f..0.99f) 1f else if (t >= 0.99f) 0.72f else 0.15f
+    val singingLift = if (t in 0.02f..0.98f) -3.2f * kotlin.math.sin(t * Math.PI).toFloat() else 0f
+
     Text(
         text = text,
         style = TextStyle(
@@ -524,23 +565,26 @@ private fun SweepGlowText(
             fontWeight = FontWeight.ExtraBold,
             color = Color.White,
             shadow = Shadow(
-                color = glowColor.copy(alpha = 0.85f * activeAlphaGlow),
+                color = glowColor.copy(alpha = 0.85f * activeGlow),
                 offset = Offset.Zero,
-                blurRadius = 24f * activeAlphaGlow
+                blurRadius = 26f * activeGlow
             )
         ),
         modifier = Modifier
-            .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+            .graphicsLayer {
+                compositingStrategy = CompositingStrategy.Offscreen
+                translationY = singingLift
+            }
             .drawWithContent {
                 drawContent()
                 val width = size.width.coerceAtLeast(1f)
-                val edge = sweepProgress.coerceIn(0f, 1f)
+                val edge = easedProgress
                 val dimWhite = Color.White.copy(alpha = 0.36f)
                 when {
                     edge <= 0.005f -> drawRect(color = dimWhite, blendMode = BlendMode.SrcIn)
                     edge >= 0.995f -> drawRect(color = Color.White, blendMode = BlendMode.SrcIn)
                     else -> {
-                        val softWidth = 0.16f
+                        val softWidth = 0.24f
                         val s = (edge - softWidth).coerceIn(0.001f, 0.98f)
                         val e = (edge + softWidth).coerceIn(s + 0.01f, 0.999f)
                         val brush = Brush.linearGradient(

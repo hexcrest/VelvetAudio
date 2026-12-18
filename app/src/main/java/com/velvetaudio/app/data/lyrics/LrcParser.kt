@@ -81,13 +81,18 @@ object LrcParser {
 
         val sorted = parsed.sortedBy { it.startTimeMs }
         val withEndTimes = sorted.mapIndexed { idx, line ->
-            val nextStart = sorted.getOrNull(idx + 1)?.startTimeMs ?: (line.startTimeMs + 5000L)
+            // Pick the next line that strictly advances in timestamp so overlapping/dual-vocal lines
+            // don't collapse the duration of the current line.
+            val nextStart = sorted.drop(idx + 1)
+                .firstOrNull { it.startTimeMs > line.startTimeMs }
+                ?.startTimeMs
+                ?: (line.startTimeMs + 5000L)
             val resolvedEnd = if (line.words.isNotEmpty()) {
                 maxOf(line.words.last().endTimeMs, nextStart)
             } else {
                 nextStart
             }
-            line.copy(endTimeMs = resolvedEnd.coerceAtLeast(line.startTimeMs + 500L))
+            line.copy(endTimeMs = resolvedEnd.coerceAtLeast(line.startTimeMs + 800L))
         }
         return withEndTimes to hasWordTiming
     }

@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.1.1] - 2026-12-18
+
+### Fixed
+- **Shuffle Mode Metadata, Artwork & Lyrics Sync (`PlaybackController` + `MainViewModel`):**
+  - Fixed `PlaybackController.onMediaItemTransition()` reading `mc.currentMediaItemIndex` (which was always `0` because `ExoPlayer` receives a single resolved `MediaItem` at a time), which caused skipping tracks in Shuffle mode (or beyond queue index `0`) to play the new audio while snapping the title, artist, album art, and lyrics back to track `0`.
+  - Resolved transitions by `mediaItem?.mediaId`, added `shuffleHistory` for `skipPrevious()`, unified `pickNextIndex()` so AutoMix crossfade honors Shuffle mode, and cleared stale lyrics immediately when switching tracks.
+- **Smooth Apple Music–Style Word-by-Word Lyrics Pacing (`KineticLyricsView` + `LrcParser`):**
+  - Replaced the fixed `length * 68ms` cap in `synthesizeWordTimings()` that rushed through words and stopped mid-line; standard synced `.lrc` lines now illuminate evenly across ~94% of each line's full sung span with syllable/punctuation sustain weights.
+  - Replaced the `80ms` resetting timer inside `KineticLyricsView` with a continuous 120Hz `SystemClock.uptimeMillis()` + `withFrameMillis` phase-locked clock so word wipes, radial halo glow, and subtle singing lift glide smoothly without step jitter.
+  - Fixed `LrcParser` overlapping-timestamp end-time resolution and aligned interlude dot start thresholds with the final sung word.
+
 ## [2.1.0] - 2026-12-18
 
 ### Added & Fixed

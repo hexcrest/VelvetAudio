@@ -1,11 +1,19 @@
 # Changelog
 
+## [2.0.0] - 2026-12-18
+
+### Added
+- **120Hz High Refresh Rate & iOS Frosted Liquid-Glass UI**: Dynamically requests the highest display refresh rate mode (`preferredDisplayModeId`), multi-layer specular frosted glass surfaces (`Subtle`, `Rich iOS Glass`, `Ultra Frosted`), AMOLED pure black toggle, and spring-physics press/sheet animations.
+- **Listen Together (Co-Listening Party)**: Real-time NTP-synchronized playback across devices with 6-character room codes, RTT clock-offset calculation, live emoji reactions, shared playback controls, **Built-in LAN/Hotspot WebSocket Server** (`ws://<ip>:8765`), and configurable **Custom WebSocket Server** URL.
+- **Full YouTube Music Library Sync**: Continuation pagination for large playlists/Home feed, `visitorData` fetching, plus full YouTube Music tab in Library showing all YT Playlists, Liked Music (`VLLM`), Saved Albums, Subscribed Artists, YT History, and two-way Like sync.
+- **Social & Scrobbling Integrations**: Discord Rich Presence (Gateway WebSocket), Last.fm scrobbling + Now Playing, ListenBrainz token submission, and public Spotify Playlist Importer (matches tracks directly onto YouTube Music).
+- **BitChord-Grade Settings**: Per-network Wi-Fi vs. Mobile Data audio quality caps, Automix DJ toggle, Gapless playback, Skip Silence, Audio Normalization, Lyrics visual toggles, and HTTP/SOCKS5 Proxy support.
+
 ## [1.0.0] - 2026-12-18
 
 ### Added
 - **Universal Release Build (`VelvetAudio.apk`)**: Signed universal APK (`minSdk = 28`, `targetSdk = 35`) supporting `arm64-v8a`, `armeabi-v7a`, and `x86_64`.
 - **Custom Adaptive Icon**: Obsidian squircle background (`#0A0A0F`) with magenta-to-indigo dual-beam note & waveform emblem, gold/white accent ring, Android 13+ monochrome layer, and fallback density PNGs.
-- **YouTube Music InnerTube Engine**: Home, Explore (New Releases, Charts, Moods & Genres), Personalized Radio, filtered Search, Guest Mode, optional WebView login sync, and offline downloads (audio + artwork + `.lrc`).
-- **Audiophile DSP & USB-C DAC Suite**: Media3 `MediaSessionService`, AutoMix/DJ crossfade (1–12s), local Hi-Res lossless scanner (FLAC/ALAC/WAV/AIFF/MP3/M4A), USB-C DAC detection & API 34+ Bit-Perfect mixer support, 10-band 64-bit biquad PEQ, AutoEq/Squiglink `.txt` import, Per-IEM/Nozzle auto-apply profiles, fine software volume attenuator, L/R balance, headphone crossfeed, and one-tap A/B compare.
-- **6-Source Lyrics Fallback Engine**: Local Cache/sidecar `.lrc` → LRCLIB → NetEase (with translations) → KuGou (`.krc`/`.lrc`) → YouTube Music InnerTube → Genius, with 3.8s per-provider timeout and Room caching.
-- **Liquid-Glass Compose UI**: Dynamic `Palette` mesh background, word-by-word/shimmer kinetic glowing lyrics, spring-physics scroll, depth-of-field blur, >4s interlude dots, tap-to-seek haptics, and 3-second manual scroll pause.
+- **YouTube Music InnerTube Engine**: Home feed, Explore, Personalized Radio, filtered Search, Guest Mode, WebView login sync, and offline downloads.
+- **Audiophile DSP & USB-C DAC Suite**: Media3 `MediaSessionService`, 10-band 64-bit biquad PEQ, AutoEq import, Per-IEM/Nozzle profiles, API 34+ Bit-Perfect USB DAC mixer support, fine software volume attenuator, L/R balance, headphone crossfeed, and one-tap A/B compare.
+- **6-Source Lyrics Fallback Engine**: Local Cache/sidecar `.lrc` → LRCLIB → NetEase → KuGou → YouTube Music InnerTube → Genius.

@@ -2,6 +2,7 @@ package com.velvetaudio.app.di
 
 import android.content.Context
 import androidx.room.Room
+import com.velvetaudio.app.data.local.ProxySettings
 import com.velvetaudio.app.data.local.db.IemProfileDao
 import com.velvetaudio.app.data.local.db.LyricsCacheDao
 import com.velvetaudio.app.data.local.db.PlaylistDao
@@ -16,14 +17,42 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.serialization.json.Json
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ProxySelector
+import java.net.SocketAddress
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import javax.inject.Singleton
+
+@Singleton
+class DynamicProxySelector {
+    @Volatile
+    var currentProxy: ProxySettings = ProxySettings()
+
+    fun asSelector(): ProxySelector = object : ProxySelector() {
+        override fun select(uri: URI?): List<Proxy> {
+            val cfg = currentProxy
+            if (!cfg.enabled || cfg.host.isBlank()) return listOf(Proxy.NO_PROXY)
+            val type = if (cfg.type.equals("SOCKS", ignoreCase = true)) Proxy.Type.SOCKS else Proxy.Type.HTTP
+            return listOf(Proxy(type, InetSocketAddress(cfg.host.trim(), cfg.port)))
+        }
+
+        override fun connectFailed(uri: URI?, sa: SocketAddress?, ioe: IOException?) = Unit
+    }
+}
 
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+
+    @Provides
+    @Singleton
+    fun provideDynamicProxySelector(): DynamicProxySelector = DynamicProxySelector()
 
     @Provides
     @Singleton
@@ -36,23 +65,27 @@ object AppModule {
 
     @Provides
     @Singleton
-    fun provideHttpClient(json: Json): HttpClient {
+    fun provideHttpClient(json: Json, proxySelector: DynamicProxySelector): HttpClient {
         return HttpClient(OkHttp) {
             engine {
                 config {
-                    connectTimeout(10, TimeUnit.SECONDS)
-                    readTimeout(15, TimeUnit.SECONDS)
-                    writeTimeout(15, TimeUnit.SECONDS)
+                    connectTimeout(12, TimeUnit.SECONDS)
+                    readTimeout(18, TimeUnit.SECONDS)
+                    writeTimeout(18, TimeUnit.SECONDS)
                     followRedirects(true)
+                    proxySelector(proxySelector.asSelector())
                 }
             }
             install(ContentNegotiation) {
                 json(json)
             }
+            install(WebSockets) {
+                pingIntervalMillis = 15_000
+            }
             install(HttpTimeout) {
-                requestTimeoutMillis = 15_000
-                connectTimeoutMillis = 10_000
-                socketTimeoutMillis = 15_000
+                requestTimeoutMillis = 18_000
+                connectTimeoutMillis = 12_000
+                socketTimeoutMillis = 18_000
             }
         }
     }

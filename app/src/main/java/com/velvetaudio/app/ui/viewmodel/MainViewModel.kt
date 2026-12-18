@@ -13,12 +13,18 @@ import coil.request.SuccessResult
 import com.velvetaudio.app.audio.AudioDeviceMonitor
 import com.velvetaudio.app.audio.PlaybackController
 import com.velvetaudio.app.audio.PlaybackUiState
+import com.velvetaudio.app.data.local.AppearancePreferences
+import com.velvetaudio.app.data.local.AudioQualityTier
 import com.velvetaudio.app.data.local.AuthState
 import com.velvetaudio.app.data.local.DspSettingsState
+import com.velvetaudio.app.data.local.ListenTogetherSettings
 import com.velvetaudio.app.data.local.PlaybackPreferences
+import com.velvetaudio.app.data.local.ProxySettings
+import com.velvetaudio.app.data.local.SocialIntegrationsState
 import com.velvetaudio.app.data.local.VelvetPreferences
 import com.velvetaudio.app.data.local.db.PlaylistEntity
 import com.velvetaudio.app.data.lyrics.LyricsRepository
+import com.velvetaudio.app.data.remote.innertube.YouTubeLibraryBundle
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository.SearchFilter
 import com.velvetaudio.app.data.repository.DspProfileRepository
@@ -32,6 +38,10 @@ import com.velvetaudio.app.domain.model.LyricsResult
 import com.velvetaudio.app.domain.model.MusicCollection
 import com.velvetaudio.app.domain.model.SearchResults
 import com.velvetaudio.app.domain.model.Track
+import com.velvetaudio.app.social.ListenTogetherManager
+import com.velvetaudio.app.social.ListenTogetherUiState
+import com.velvetaudio.app.social.RemoteSyncEvent
+import com.velvetaudio.app.social.SpotifyImporter
 import com.velvetaudio.app.ui.theme.VelvetColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -78,7 +88,9 @@ class MainViewModel @Inject constructor(
     private val audioDeviceMonitor: AudioDeviceMonitor,
     private val dspProfileRepository: DspProfileRepository,
     private val lyricsRepository: LyricsRepository,
-    private val preferences: VelvetPreferences
+    private val preferences: VelvetPreferences,
+    private val listenTogetherManager: ListenTogetherManager,
+    private val spotifyImporter: SpotifyImporter
 ) : ViewModel() {
 
     val playbackState: StateFlow<PlaybackUiState> = playbackController.state
@@ -94,6 +106,20 @@ class MainViewModel @Inject constructor(
 
     val playbackPrefs: StateFlow<PlaybackPreferences> = preferences.playbackPreferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PlaybackPreferences())
+
+    val appearancePrefs: StateFlow<AppearancePreferences> = preferences.appearancePreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppearancePreferences())
+
+    val socialIntegrations: StateFlow<SocialIntegrationsState> = preferences.socialIntegrations
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SocialIntegrationsState())
+
+    val listenTogetherSettings: StateFlow<ListenTogetherSettings> = preferences.listenTogetherSettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ListenTogetherSettings())
+
+    val listenTogetherState: StateFlow<ListenTogetherUiState> = listenTogetherManager.state
+
+    val proxySettings: StateFlow<ProxySettings> = preferences.proxySettings
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProxySettings())
 
     val authState: StateFlow<AuthState> = preferences.authState
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AuthState())
@@ -142,11 +168,14 @@ class MainViewModel @Inject constructor(
     private val _paletteColors = MutableStateFlow(ArtworkPaletteColors())
     val paletteColors: StateFlow<ArtworkPaletteColors> = _paletteColors.asStateFlow()
 
-    private val _ytSyncedPlaylists = MutableStateFlow<List<MusicCollection>>(emptyList())
-    val ytSyncedPlaylists: StateFlow<List<MusicCollection>> = _ytSyncedPlaylists.asStateFlow()
+    private val _ytLibrary = MutableStateFlow(YouTubeLibraryBundle())
+    val ytLibrary: StateFlow<YouTubeLibraryBundle> = _ytLibrary.asStateFlow()
 
-    private val _ytSyncedLikes = MutableStateFlow<List<Track>>(emptyList())
-    val ytSyncedLikes: StateFlow<List<Track>> = _ytSyncedLikes.asStateFlow()
+    private val _ytLibrarySyncing = MutableStateFlow(false)
+    val ytLibrarySyncing: StateFlow<Boolean> = _ytLibrarySyncing.asStateFlow()
+
+    private val _spotifyImporting = MutableStateFlow(false)
+    val spotifyImporting: StateFlow<Boolean> = _spotifyImporting.asStateFlow()
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
@@ -156,6 +185,17 @@ class MainViewModel @Inject constructor(
         refreshExplore()
         observeCurrentTrackForLyricsAndPalette()
         observeAuthSync()
+        observePartyReactions()
+    }
+
+    private fun observePartyReactions() {
+        viewModelScope.launch {
+            listenTogetherManager.events.collect { ev ->
+                if (ev is RemoteSyncEvent.Reaction) {
+                    showMessage("${ev.sender} reacted ${ev.emoji}")
+                }
+            }
+        }
     }
 
     private fun observeCurrentTrackForLyricsAndPalette() {
@@ -179,15 +219,21 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             authState.collect { auth ->
                 if (auth.isLoggedIn) {
-                    launch {
-                        _ytSyncedPlaylists.value = ytRepository.getSignedInPlaylists()
-                        _ytSyncedLikes.value = ytRepository.getSignedInLikedSongs()
-                    }
+                    syncYouTubeLibraryNow()
                 } else {
-                    _ytSyncedPlaylists.value = emptyList()
-                    _ytSyncedLikes.value = emptyList()
+                    _ytLibrary.value = YouTubeLibraryBundle()
                 }
             }
+        }
+    }
+
+    fun syncYouTubeLibraryNow() {
+        viewModelScope.launch {
+            _ytLibrarySyncing.value = true
+            val bundle = runCatching { ytRepository.getFullYouTubeLibrary() }
+                .getOrDefault(YouTubeLibraryBundle())
+            _ytLibrary.value = bundle
+            _ytLibrarySyncing.value = false
         }
     }
 
@@ -251,13 +297,8 @@ class MainViewModel @Inject constructor(
         _selectedCollection.value = null
     }
 
-    fun playTrack(track: Track) {
-        playbackController.playTrack(track)
-    }
-
-    fun playQueue(tracks: List<Track>, startIndex: Int = 0) {
-        playbackController.playQueue(tracks, startIndex)
-    }
+    fun playTrack(track: Track) = playbackController.playTrack(track)
+    fun playQueue(tracks: List<Track>, startIndex: Int = 0) = playbackController.playQueue(tracks, startIndex)
 
     fun addToQueue(track: Track) {
         playbackController.addToQueue(track)
@@ -280,6 +321,7 @@ class MainViewModel @Inject constructor(
     fun skipPrevious() = playbackController.skipPrevious()
     fun toggleShuffle() = playbackController.toggleShuffle()
     fun cycleRepeatMode() = playbackController.cycleRepeatMode()
+
     fun startSleepTimer(minutes: Int) {
         playbackController.startSleepTimer(minutes)
         if (minutes > 0) showMessage("Sleep timer set for $minutes min")
@@ -289,6 +331,9 @@ class MainViewModel @Inject constructor(
     fun toggleLike(track: Track) {
         viewModelScope.launch {
             val liked = libraryRepository.toggleLike(track)
+            if (track.sourceType == com.velvetaudio.app.domain.model.AudioSourceType.YOUTUBE_MUSIC && authState.value.isLoggedIn) {
+                ytRepository.syncLikeToYouTube(track.id, liked)
+            }
             showMessage(if (liked) "Saved to Liked Songs" else "Removed from Liked Songs")
         }
     }
@@ -334,20 +379,52 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun removeTrackFromPlaylist(playlistId: String, trackId: String) {
-        viewModelScope.launch {
-            libraryRepository.removeTrackFromPlaylist(playlistId, trackId)
-        }
-    }
-
     fun deletePlaylist(playlistId: String) {
-        viewModelScope.launch {
-            libraryRepository.deletePlaylist(playlistId)
-        }
+        viewModelScope.launch { libraryRepository.deletePlaylist(playlistId) }
     }
 
     fun observePlaylistTracks(playlistId: String): Flow<List<Track>> =
         libraryRepository.observePlaylistTracks(playlistId)
+
+    // Listen Together
+    fun createListenTogetherParty() {
+        val st = playbackState.value
+        listenTogetherManager.createParty(
+            currentTrack = st.currentTrack,
+            queue = st.queue,
+            currentIndex = st.currentIndex,
+            positionMs = st.positionMs,
+            isPlaying = st.isPlaying
+        )
+    }
+
+    fun joinListenTogetherParty(roomCode: String, serverOverride: String?) {
+        listenTogetherManager.joinParty(roomCode, serverOverride)
+    }
+
+    fun leaveListenTogetherParty() {
+        listenTogetherManager.leaveParty()
+        showMessage("Left Listen Together party")
+    }
+
+    fun sendPartyReaction(emoji: String) {
+        listenTogetherManager.sendReaction(emoji)
+    }
+
+    // Spotify Import
+    fun importSpotifyPlaylist(url: String) {
+        viewModelScope.launch {
+            _spotifyImporting.value = true
+            val res = spotifyImporter.importPublicPlaylist(url)
+            _spotifyImporting.value = false
+            if (res.isSuccess) {
+                val r = res.getOrNull()!!
+                showMessage("Imported \"${r.playlistName}\" (${r.matchedCount}/${r.totalCount} tracks)")
+            } else {
+                showMessage("Spotify import failed: ${res.exceptionOrNull()?.message}")
+            }
+        }
+    }
 
     // DSP Controls
     fun applyIemProfile(profile: IemProfile) {
@@ -429,13 +506,27 @@ class MainViewModel @Inject constructor(
         _lyricsLoading.value = false
     }
 
-    // Preferences & Auth
-    fun setDataSaver(enabled: Boolean) {
-        viewModelScope.launch { preferences.setDataSaver(enabled) }
+    // Settings & Preferences
+    fun setNetworkQuality(wifi: AudioQualityTier, mobile: AudioQualityTier) {
+        viewModelScope.launch { preferences.setNetworkQuality(wifi, mobile) }
     }
 
     fun setCrossfadeSec(sec: Int) {
         viewModelScope.launch { preferences.setCrossfadeSec(sec) }
+    }
+
+    fun setPlaybackFlags(
+        automix: Boolean? = null,
+        gapless: Boolean? = null,
+        skipSilence: Boolean? = null,
+        normalize: Boolean? = null,
+        wordGlow: Boolean? = null,
+        lyricsBlur: Boolean? = null,
+        interludeDots: Boolean? = null
+    ) {
+        viewModelScope.launch {
+            preferences.setPlaybackFlags(automix, gapless, skipSilence, normalize, wordGlow, lyricsBlur, interludeDots)
+        }
     }
 
     fun setPlaybackSpeedPitch(speed: Float, pitch: Float) {
@@ -446,11 +537,32 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch { preferences.setShowLyricsTranslation(show) }
     }
 
+    fun updateAppearance(state: AppearancePreferences) {
+        viewModelScope.launch { preferences.updateAppearance(state) }
+    }
+
+    fun updateSocialIntegrations(state: SocialIntegrationsState) {
+        viewModelScope.launch { preferences.updateSocialIntegrations(state) }
+    }
+
+    fun updateListenTogetherSettings(state: ListenTogetherSettings) {
+        viewModelScope.launch { preferences.updateListenTogetherSettings(state) }
+    }
+
+    fun updateProxySettings(state: ProxySettings) {
+        viewModelScope.launch { preferences.updateProxySettings(state) }
+    }
+
     fun saveYouTubeAuth(cookieHeader: String, sapisid: String, label: String) {
         viewModelScope.launch {
             preferences.saveYouTubeAuth(cookieHeader, sapisid, label)
-            showMessage("Signed in to YouTube Music ($label)")
+            val realName = ytRepository.fetchSignedInProfileName()
+            if (!realName.isNullOrBlank()) {
+                preferences.saveYouTubeAuth(cookieHeader, sapisid, realName)
+            }
+            showMessage("Signed in to YouTube Music (${realName ?: label})")
             refreshHome()
+            syncYouTubeLibraryNow()
         }
     }
 
@@ -485,12 +597,8 @@ class MainViewModel @Inject constructor(
             val result = loader.execute(request) as? SuccessResult ?: return@runCatching
             val bitmap: Bitmap = (result.drawable as? BitmapDrawable)?.bitmap ?: return@runCatching
             val palette = Palette.from(bitmap).generate()
-            val primary = palette.getVibrantColor(
-                palette.getDominantColor(0xFFFF2D55.toInt())
-            )
-            val secondary = palette.getDarkVibrantColor(
-                palette.getMutedColor(0xFF7C3AED.toInt())
-            )
+            val primary = palette.getVibrantColor(palette.getDominantColor(0xFFFF2D55.toInt()))
+            val secondary = palette.getDarkVibrantColor(palette.getMutedColor(0xFF7C3AED.toInt()))
             val tertiary = palette.getDarkMutedColor(0xFF1A102B.toInt())
             _paletteColors.value = ArtworkPaletteColors(
                 primary = Color(primary),

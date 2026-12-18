@@ -36,10 +36,19 @@ VelvetAudio is strictly transparent about your audio signal path:
 ## Features
 
 ### YouTube Music Streaming Engine (InnerTube)
-- **Full Discovery & Browse:** Home feed, Explore (**New Releases**, **Charts**, **Moods & Genres**), Personalized Radio (`RDAMVM...`), Collection details, and filtered Search (**All**, **Songs**, **Albums**, **Artists**, **Playlists**).
-- **Highest Available Stream Selection:** Prefers `Opus 774` / `AAC 141` (256 kbps Premium) → `Opus 251` (~160 kbps VBR) → `M4A 140` (128 kbps), automatically avoiding 48/64 kbps streams unless **Data Saver** is enabled.
-- **Guest Mode + Optional Account Sync:** Works immediately without an account, or sign in via an embedded WebView (`SAPISIDHASH`) to sync your YouTube Music Likes and Playlists.
+- **Full Library & Discovery:** Home feed with continuation pagination, Explore (**New Releases**, **Charts**, **Moods & Genres**), Personalized Radio (`RDAMVM...`), Collection & Artist pages, and filtered Search (**All**, **Songs**, **Albums**, **Artists**, **Playlists**).
+- **Complete YouTube Music Sync:** Sign in via an embedded 2FA/Passkey-compatible WebView (`SAPISIDHASH` + `visitorData`) to pull **all** your YT Music playlists, Liked Music (`VLLM`), Saved Albums, Subscribed Artists, and YouTube History — plus two-way Like sync and Guest Mode.
+- **Per-Network Stream Selection:** Separate quality caps for **Wi-Fi** and **Mobile Data** (`Auto Highest`, `High`, `Normal`, `Data Saver`), preferring `Opus 774` / `AAC 141` (256 kbps Premium) → `Opus 251` → `M4A 140` while avoiding 48/64 kbps unless Data Saver is chosen.
+- **Spotify Playlist Importer:** Paste any public Spotify playlist URL to match and import its tracks into VelvetAudio.
 - **Offline Downloads:** Saves audio streams, high-res cover artwork, and sidecar `.lrc` lyrics locally for seamless offline playback.
+
+### Listen Together & Social Integrations
+- **Listen Together Parties:** Host or join synchronized listening sessions using a **6-character room code** with NTP-style clock offset synchronization (`positionMs + max(0, serverNow - anchorMs)`), RTT latency telemetry, live emoji reactions, and shared queue/transport controls. Supports both a **Built-in LAN / Hotspot WebSocket Server** (zero external setup) and any **Custom WebSocket Server**.
+- **Discord Rich Presence:** Real-time Discord Gateway WebSocket activity broadcasting track title, artist, and live timestamps.
+- **Last.fm & ListenBrainz:** Automatic Now Playing and scrobbling support.
+
+### 120Hz iOS Frosted Liquid-Glass UI & Kinetic Lyrics
+- **120Hz Display & iOS Glass:** Dynamically requests the display's highest refresh rate (`preferredDisplayModeId`), multi-layer frosted glass surfaces with specular top-rim refraction (`Subtle`, `Rich iOS Glass`, `Ultra Frosted`), optional **AMOLED Pitch Black** canvas, and spring-physics transitions.
 
 ### Audiophile DSP & USB-C DAC Suite
 - **Media3 Background Engine:** `MediaSessionService` with lock-screen & Bluetooth AVRCP controls, gapless transitions, Sleep Timer, Playback Speed/Pitch control, and **AutoMix / DJ Crossfade (1–12s)** using an equal-power curve.

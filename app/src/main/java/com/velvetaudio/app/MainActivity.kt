@@ -9,6 +9,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -16,7 +18,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -56,20 +57,23 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.velvetaudio.app.data.local.db.PlaylistEntity
+import com.velvetaudio.app.domain.model.CollectionDetail
 import com.velvetaudio.app.domain.model.CollectionType
 import com.velvetaudio.app.domain.model.MusicCollection
 import com.velvetaudio.app.domain.model.Track
 import com.velvetaudio.app.ui.components.DspSuiteContent
+import com.velvetaudio.app.ui.components.ListenTogetherSheetContent
 import com.velvetaudio.app.ui.components.MiniPlayerBar
 import com.velvetaudio.app.ui.components.NowPlayingScreen
 import com.velvetaudio.app.ui.components.YouTubeLoginScreen
+import com.velvetaudio.app.ui.screens.BitChordSettingsScreen
 import com.velvetaudio.app.ui.screens.CollectionDetailScreen
 import com.velvetaudio.app.ui.screens.ExploreScreen
 import com.velvetaudio.app.ui.screens.HomeScreen
 import com.velvetaudio.app.ui.screens.LibraryScreen
 import com.velvetaudio.app.ui.screens.SearchScreen
-import com.velvetaudio.app.ui.screens.SettingsDialog
 import com.velvetaudio.app.ui.theme.LiquidGlassSurface
+import com.velvetaudio.app.ui.theme.LocalCanvasColor
 import com.velvetaudio.app.ui.theme.VelvetColors
 import com.velvetaudio.app.ui.theme.VelvetTheme
 import com.velvetaudio.app.ui.viewmodel.MainViewModel
@@ -93,16 +97,42 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            VelvetTheme {
-                VelvetAppRoot()
+            val viewModel: MainViewModel = hiltViewModel()
+            val appearancePrefs by viewModel.appearancePrefs.collectAsState()
+
+            LaunchedEffect(appearancePrefs.highRefreshRate120Hz) {
+                applyPreferredRefreshRate(appearancePrefs.highRefreshRate120Hz)
             }
+
+            VelvetTheme(
+                glassIntensity = appearancePrefs.glassIntensity,
+                amoledBlack = appearancePrefs.amoledPureBlack
+            ) {
+                VelvetAppRoot(viewModel = viewModel)
+            }
+        }
+    }
+
+    private fun applyPreferredRefreshRate(enableMax120Hz: Boolean) {
+        val currentDisplay = if (Build.VERSION.SDK_INT >= 30) display else @Suppress("DEPRECATION") windowManager.defaultDisplay
+        val modes = currentDisplay?.supportedModes ?: return
+        val targetMode = if (enableMax120Hz) {
+            modes.maxByOrNull { it.refreshRate }
+        } else {
+            modes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }
+        } ?: return
+
+        val params = window.attributes
+        if (params.preferredDisplayModeId != targetMode.modeId) {
+            params.preferredDisplayModeId = targetMode.modeId
+            window.attributes = params
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
+fun VelvetAppRoot(viewModel: MainViewModel) {
     val homeSections by viewModel.homeSections.collectAsState()
     val homeLoading by viewModel.homeLoading.collectAsState()
     val exploreState by viewModel.exploreState.collectAsState()
@@ -116,6 +146,11 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
     val dspSettings by viewModel.dspSettings.collectAsState()
     val iemProfiles by viewModel.iemProfiles.collectAsState()
     val playbackPrefs by viewModel.playbackPrefs.collectAsState()
+    val appearancePrefs by viewModel.appearancePrefs.collectAsState()
+    val socialState by viewModel.socialIntegrations.collectAsState()
+    val listenTogetherSettings by viewModel.listenTogetherSettings.collectAsState()
+    val listenTogetherState by viewModel.listenTogetherState.collectAsState()
+    val proxySettings by viewModel.proxySettings.collectAsState()
     val authState by viewModel.authState.collectAsState()
     val lyrics by viewModel.lyricsState.collectAsState()
     val lyricsLoading by viewModel.lyricsLoading.collectAsState()
@@ -126,14 +161,16 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
     val downloadedTracks by viewModel.downloadedTracks.collectAsState()
     val localTracks by viewModel.localTracks.collectAsState()
     val playlists by viewModel.playlists.collectAsState()
-    val ytPlaylists by viewModel.ytSyncedPlaylists.collectAsState()
-    val ytLikes by viewModel.ytSyncedLikes.collectAsState()
+    val ytLibrary by viewModel.ytLibrary.collectAsState()
+    val ytLibrarySyncing by viewModel.ytLibrarySyncing.collectAsState()
+    val spotifyImporting by viewModel.spotifyImporting.collectAsState()
     val downloadProgress by viewModel.downloadProgress.collectAsState()
     val statusMessage by viewModel.statusMessage.collectAsState()
 
     var currentTab by remember { mutableIntStateOf(0) }
     var showNowPlaying by remember { mutableStateOf(false) }
     var showDspModal by remember { mutableStateOf(false) }
+    var showListenTogetherModal by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showLogin by remember { mutableStateOf(false) }
     var trackForPlaylistDialog by remember { mutableStateOf<Track?>(null) }
@@ -153,13 +190,15 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
         }
     }
 
+    val canvasColor = LocalCanvasColor.current
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(VelvetColors.Obsidian)
+            .background(canvasColor)
     ) {
         Scaffold(
-            containerColor = VelvetColors.Obsidian,
+            containerColor = canvasColor,
             snackbarHost = { SnackbarHost(snackbarHostState) }
         ) { innerPadding ->
             Box(
@@ -175,6 +214,7 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                         activeTrackId = playbackState.currentTrack?.id,
                         connectedDevice = connectedDevice,
                         authState = authState,
+                        listenTogetherState = listenTogetherState,
                         downloadProgress = downloadProgress,
                         onRefresh = viewModel::refreshHome,
                         onPlayTrack = viewModel::playTrack,
@@ -186,6 +226,7 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                         onStartRadio = viewModel::startRadio,
                         onAddToPlaylist = { trackForPlaylistDialog = it },
                         onOpenDsp = { showDspModal = true },
+                        onOpenListenTogether = { showListenTogetherModal = true },
                         onOpenSettings = { showSettings = true },
                         onOpenLogin = { showLogin = true }
                     )
@@ -205,15 +246,18 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                     )
 
                     2 -> LibraryScreen(
+                        authState = authState,
+                        ytLibrary = ytLibrary,
+                        ytLibrarySyncing = ytLibrarySyncing,
                         likedTracks = likedTracks,
-                        ytSyncedLikes = ytLikes,
                         localTracks = localTracks,
                         downloadedTracks = downloadedTracks,
                         recentlyPlayed = recentlyPlayed,
                         playlists = playlists,
-                        ytSyncedPlaylists = ytPlaylists,
                         activeTrackId = playbackState.currentTrack?.id,
                         downloadProgress = downloadProgress,
+                        onSyncYtLibrary = viewModel::syncYouTubeLibraryNow,
+                        onOpenLogin = { showLogin = true },
                         onScanLocal = viewModel::scanLocalHiRes,
                         onPlayTrack = viewModel::playTrack,
                         onPlayQueue = viewModel::playQueue,
@@ -250,7 +294,7 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                 activeLocalPlaylist?.let { pl ->
                     val plTracks by viewModel.observePlaylistTracks(pl.id).collectAsState(initial = emptyList())
                     CollectionDetailScreen(
-                        detail = com.velvetaudio.app.domain.model.CollectionDetail(
+                        detail = CollectionDetail(
                             collection = MusicCollection(
                                 id = pl.id,
                                 title = pl.name,
@@ -264,6 +308,7 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                         downloadProgress = downloadProgress,
                         onBack = { activeLocalPlaylist = null },
                         onPlayQueue = viewModel::playQueue,
+                        onOpenSubCollection = {},
                         onToggleLike = viewModel::toggleLike,
                         onDownload = viewModel::downloadTrack,
                         onAddToQueue = viewModel::addToQueue,
@@ -281,6 +326,7 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                         downloadProgress = downloadProgress,
                         onBack = viewModel::closeCollection,
                         onPlayQueue = viewModel::playQueue,
+                        onOpenSubCollection = viewModel::openCollection,
                         onToggleLike = viewModel::toggleLike,
                         onDownload = viewModel::downloadTrack,
                         onAddToQueue = viewModel::addToQueue,
@@ -291,7 +337,7 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
             }
         }
 
-        // Persistent MiniPlayer + Liquid-Glass Bottom Navigation Bar
+        // Persistent iOS Liquid-Glass MiniPlayer + Floating Navigation Dock
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -316,8 +362,8 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
 
             LiquidGlassSurface(
                 modifier = Modifier.fillMaxWidth().height(64.dp),
-                shape = RoundedCornerShape(24.dp),
-                tint = Color(0xCC14141F)
+                shape = RoundedCornerShape(26.dp),
+                tint = Color(0xCC161624)
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -344,7 +390,7 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                                 selectedTextColor = VelvetColors.Magenta,
                                 unselectedIconColor = VelvetColors.TextSecondary,
                                 unselectedTextColor = VelvetColors.TextSecondary,
-                                indicatorColor = VelvetColors.Magenta.copy(alpha = 0.16f)
+                                indicatorColor = VelvetColors.Magenta.copy(alpha = 0.18f)
                             )
                         )
                     }
@@ -352,11 +398,17 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
             }
         }
 
-        // Full-Screen Liquid-Glass Now Playing Overlay
+        // Full-Screen 120Hz Liquid-Glass Now Playing Overlay
         AnimatedVisibility(
             visible = showNowPlaying && playbackState.currentTrack != null,
-            enter = slideInVertically(initialOffsetY = { it }),
-            exit = slideOutVertically(targetOffsetY = { it })
+            enter = slideInVertically(
+                initialOffsetY = { it },
+                animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+            ),
+            exit = slideOutVertically(
+                targetOffsetY = { it },
+                animationSpec = spring(dampingRatio = 0.9f, stiffness = Spring.StiffnessMedium)
+            )
         ) {
             NowPlayingScreen(
                 playbackState = playbackState,
@@ -366,9 +418,12 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                 dspSettings = dspSettings,
                 iemProfiles = iemProfiles,
                 playbackPrefs = playbackPrefs,
+                appearancePrefs = appearancePrefs,
+                listenTogetherState = listenTogetherState,
                 lyrics = lyrics,
                 lyricsLoading = lyricsLoading,
                 onCollapse = { showNowPlaying = false },
+                onOpenListenTogether = { showListenTogetherModal = true },
                 onPlayPause = viewModel::togglePlayPause,
                 onSeekTo = viewModel::seekTo,
                 onSkipNext = viewModel::skipNext,
@@ -392,6 +447,37 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
                 onStartSleepTimer = viewModel::startSleepTimer,
                 onSetSpeedPitch = viewModel::setPlaybackSpeedPitch,
                 onSetCrossfadeSec = viewModel::setCrossfadeSec
+            )
+        }
+
+        // Full BitChord-Style Settings Screen Overlay
+        AnimatedVisibility(
+            visible = showSettings,
+            enter = slideInVertically(initialOffsetY = { it }),
+            exit = slideOutVertically(targetOffsetY = { it })
+        ) {
+            BitChordSettingsScreen(
+                authState = authState,
+                playbackPrefs = playbackPrefs,
+                appearancePrefs = appearancePrefs,
+                socialState = socialState,
+                listenTogetherSettings = listenTogetherSettings,
+                proxySettings = proxySettings,
+                spotifyImporting = spotifyImporting,
+                onBack = { showSettings = false },
+                onOpenLogin = { showLogin = true },
+                onSignOut = viewModel::signOutYouTube,
+                onSyncYtNow = viewModel::syncYouTubeLibraryNow,
+                onImportSpotify = viewModel::importSpotifyPlaylist,
+                onOpenDspSuite = { showDspModal = true },
+                onOpenListenTogether = { showListenTogetherModal = true },
+                onSetNetworkQuality = viewModel::setNetworkQuality,
+                onSetCrossfadeSec = viewModel::setCrossfadeSec,
+                onSetPlaybackFlags = viewModel::setPlaybackFlags,
+                onUpdateAppearance = viewModel::updateAppearance,
+                onUpdateSocial = viewModel::updateSocialIntegrations,
+                onUpdateListenTogether = viewModel::updateListenTogetherSettings,
+                onUpdateProxy = viewModel::updateProxySettings
             )
         }
 
@@ -433,16 +519,22 @@ fun VelvetAppRoot(viewModel: MainViewModel = hiltViewModel()) {
         }
     }
 
-    if (showSettings) {
-        SettingsDialog(
-            playbackPrefs = playbackPrefs,
-            authState = authState,
-            onSetDataSaver = viewModel::setDataSaver,
-            onSetCrossfadeSec = viewModel::setCrossfadeSec,
-            onOpenLogin = { showLogin = true },
-            onSignOut = viewModel::signOutYouTube,
-            onDismiss = { showSettings = false }
-        )
+    if (showListenTogetherModal) {
+        ModalBottomSheet(
+            onDismissRequest = { showListenTogetherModal = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF12121B)
+        ) {
+            ListenTogetherSheetContent(
+                state = listenTogetherState,
+                settings = listenTogetherSettings,
+                onCreateParty = viewModel::createListenTogetherParty,
+                onJoinParty = viewModel::joinListenTogetherParty,
+                onLeaveParty = viewModel::leaveListenTogetherParty,
+                onSendReaction = viewModel::sendPartyReaction,
+                onShowMessage = viewModel::showMessage
+            )
+        }
     }
 
     trackForPlaylistDialog?.let { targetTrack ->

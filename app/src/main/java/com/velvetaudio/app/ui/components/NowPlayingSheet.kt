@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
@@ -83,6 +84,7 @@ import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.velvetaudio.app.audio.PlaybackUiState
+import com.velvetaudio.app.data.local.AppearancePreferences
 import com.velvetaudio.app.data.local.DspSettingsState
 import com.velvetaudio.app.data.local.PlaybackPreferences
 import com.velvetaudio.app.domain.model.AudioSourceType
@@ -90,6 +92,7 @@ import com.velvetaudio.app.domain.model.ConnectedAudioDevice
 import com.velvetaudio.app.domain.model.IemProfile
 import com.velvetaudio.app.domain.model.LyricsResult
 import com.velvetaudio.app.domain.model.Track
+import com.velvetaudio.app.social.ListenTogetherUiState
 import com.velvetaudio.app.ui.theme.DynamicMeshBackground
 import com.velvetaudio.app.ui.theme.LiquidGlassSurface
 import com.velvetaudio.app.ui.theme.VelvetColors
@@ -106,9 +109,12 @@ fun NowPlayingScreen(
     dspSettings: DspSettingsState,
     iemProfiles: List<IemProfile>,
     playbackPrefs: PlaybackPreferences,
+    appearancePrefs: AppearancePreferences,
+    listenTogetherState: ListenTogetherUiState,
     lyrics: LyricsResult?,
     lyricsLoading: Boolean,
     onCollapse: () -> Unit,
+    onOpenListenTogether: () -> Unit,
     onPlayPause: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onSkipNext: () -> Unit,
@@ -158,7 +164,8 @@ fun NowPlayingScreen(
             primaryColor = paletteColors.primary,
             secondaryColor = paletteColors.secondary,
             tertiaryColor = paletteColors.tertiary,
-            isPlaying = playbackState.isPlaying
+            isPlaying = playbackState.isPlaying,
+            enabled = appearancePrefs.dynamicArtworkTheme
         )
 
         Column(
@@ -285,6 +292,9 @@ fun NowPlayingScreen(
                                 positionMs = playbackState.positionMs,
                                 glowColor = paletteColors.primary,
                                 showTranslation = playbackPrefs.showLyricsTranslation,
+                                wordGlowEnabled = playbackPrefs.wordGlowLyrics,
+                                blurEnabled = playbackPrefs.lyricsBlurEnabled,
+                                interludeDotsEnabled = playbackPrefs.lyricsInterludeDots,
                                 onToggleTranslation = onToggleTranslation,
                                 onSeekTo = onSeekTo,
                                 onRefreshLyrics = onRefreshLyrics,
@@ -511,6 +521,13 @@ fun NowPlayingScreen(
                             Icons.Rounded.Tune,
                             contentDescription = "Audio Specs",
                             tint = Color.White.copy(alpha = 0.8f)
+                        )
+                    }
+                    IconButton(onClick = onOpenListenTogether) {
+                        Icon(
+                            Icons.Rounded.Groups,
+                            contentDescription = "Listen Together",
+                            tint = if (listenTogetherState.isConnected) VelvetColors.LosslessEmerald else Color.White.copy(alpha = 0.8f)
                         )
                     }
                     IconButton(onClick = { showQueueSheet = true }) {

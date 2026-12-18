@@ -133,5 +133,6 @@ data class SearchResults(
 data class CollectionDetail(
     val collection: MusicCollection,
     val description: String = "",
-    val tracks: List<Track> = emptyList()
+    val tracks: List<Track> = emptyList(),
+    val subCollections: List<MusicCollection> = emptyList()
 )

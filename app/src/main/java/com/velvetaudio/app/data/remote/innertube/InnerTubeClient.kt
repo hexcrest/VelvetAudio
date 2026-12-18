@@ -1,12 +1,19 @@
 package com.velvetaudio.app.data.remote.innertube
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import com.velvetaudio.app.data.local.AudioQualityTier
 import com.velvetaudio.app.data.local.AuthState
 import com.velvetaudio.app.data.local.VelvetPreferences
 import com.velvetaudio.app.domain.model.AudioSourceType
 import com.velvetaudio.app.domain.model.AudioSpec
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
@@ -16,14 +23,15 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -36,6 +44,7 @@ data class ResolvedStream(
 
 @Singleton
 class InnerTubeClient @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val httpClient: HttpClient,
     private val json: Json,
     private val preferences: VelvetPreferences
@@ -48,38 +57,115 @@ class InnerTubeClient @Inject constructor(
         private const val IOS_MUSIC_VERSION = "7.29"
     }
 
-    suspend fun browse(browseId: String, params: String? = null): JsonObject? {
-        val body = buildJsonObject {
-            put("context", webRemixContext())
-            put("browseId", browseId)
-            if (!params.isNullOrBlank()) put("params", params)
+    @Volatile
+    private var cachedVisitorData: String = ""
+
+    suspend fun ensureVisitorData(): String {
+        if (cachedVisitorData.isNotBlank()) return cachedVisitorData
+        val stored = preferences.authState.first().visitorData
+        if (stored.isNotBlank()) {
+            cachedVisitorData = stored
+            return stored
         }
-        return postEndpoint("browse", body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION)
+        val fetched = runCatching {
+            val html: String = httpClient.get(ORIGIN) {
+                header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+            }.body()
+            Regex(""""VISITOR_DATA":"([^"]+)"""").find(html)?.groupValues?.getOrNull(1).orEmpty()
+        }.getOrDefault("")
+        if (fetched.isNotBlank()) {
+            cachedVisitorData = fetched
+            preferences.saveVisitorData(fetched)
+        }
+        return cachedVisitorData
+    }
+
+    suspend fun browse(browseId: String, params: String? = null, continuation: String? = null): JsonObject? {
+        val visitor = ensureVisitorData()
+        val body = buildJsonObject {
+            put("context", webRemixContext(visitor))
+            if (continuation.isNullOrBlank()) {
+                put("browseId", browseId)
+                if (!params.isNullOrBlank()) put("params", params)
+            }
+        }
+        return postEndpoint(
+            endpoint = "browse",
+            body = body,
+            clientNameHeader = "67",
+            clientVersion = WEB_REMIX_VERSION,
+            visitorData = visitor,
+            continuation = continuation
+        )
     }
 
     suspend fun search(query: String, params: String? = null): JsonObject? {
+        val visitor = ensureVisitorData()
         val body = buildJsonObject {
-            put("context", webRemixContext())
+            put("context", webRemixContext(visitor))
             put("query", query)
             if (!params.isNullOrBlank()) put("params", params)
         }
-        return postEndpoint("search", body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION)
+        return postEndpoint("search", body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION, visitorData = visitor)
     }
 
     suspend fun next(videoId: String?, playlistId: String? = null, params: String? = null): JsonObject? {
+        val visitor = ensureVisitorData()
         val body = buildJsonObject {
-            put("context", webRemixContext())
+            put("context", webRemixContext(visitor))
             if (!videoId.isNullOrBlank()) put("videoId", videoId)
             if (!playlistId.isNullOrBlank()) put("playlistId", playlistId)
             if (!params.isNullOrBlank()) put("params", params)
             put("isAudioOnly", true)
         }
-        return postEndpoint("next", body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION)
+        return postEndpoint("next", body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION, visitorData = visitor)
     }
 
-    suspend fun resolveAudioStream(videoId: String, dataSaver: Boolean): ResolvedStream? {
-        // Try ANDROID_MUSIC first (returns direct URLs cleanly for Opus 251 / AAC 141 / M4A 140),
-        // then IOS_MUSIC, then ANDROID_VR, then WEB_REMIX fallback.
+    suspend fun accountMenu(): JsonObject? {
+        val auth = preferences.authState.first()
+        if (!auth.isLoggedIn) return null
+        val visitor = ensureVisitorData()
+        val body = buildJsonObject {
+            put("context", webRemixContext(visitor))
+        }
+        return postEndpoint("account/account_menu", body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION, visitorData = visitor)
+    }
+
+    suspend fun setLikeStatus(videoId: String, like: Boolean): Boolean {
+        val auth = preferences.authState.first()
+        if (!auth.isLoggedIn) return false
+        val visitor = ensureVisitorData()
+        val body = buildJsonObject {
+            put("context", webRemixContext(visitor))
+            put("target", buildJsonObject { put("videoId", videoId) })
+        }
+        val endpoint = if (like) "like/like" else "like/removelike"
+        return postEndpoint(endpoint, body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION, visitorData = visitor) != null
+    }
+
+    suspend fun addVideoToYouTubePlaylist(playlistId: String, videoId: String): Boolean {
+        val auth = preferences.authState.first()
+        if (!auth.isLoggedIn) return false
+        val visitor = ensureVisitorData()
+        val cleanId = playlistId.removePrefix("VL")
+        val body = buildJsonObject {
+            put("context", webRemixContext(visitor))
+            put("playlistId", cleanId)
+            putJsonArray("actions") {
+                addJsonObject {
+                    put("action", "ACTION_ADD_VIDEO")
+                    put("addedVideoId", videoId)
+                }
+            }
+        }
+        return postEndpoint("browse/edit_playlist", body, clientNameHeader = "67", clientVersion = WEB_REMIX_VERSION, visitorData = visitor) != null
+    }
+
+    suspend fun resolveAudioStream(videoId: String): ResolvedStream? {
+        val prefs = preferences.playbackPreferences.first()
+        val isWifi = isOnUnmeteredNetwork()
+        val qualityTier = if (isWifi) prefs.wifiQuality else prefs.mobileQuality
+
         val clients = listOf(
             ClientProfile(
                 name = "ANDROID_MUSIC",
@@ -107,7 +193,7 @@ class InnerTubeClient @Inject constructor(
                 version = WEB_REMIX_VERSION,
                 headerId = "67",
                 userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                context = webRemixContext()
+                context = webRemixContext(ensureVisitorData())
             )
         )
 
@@ -137,7 +223,7 @@ class InnerTubeClient @Inject constructor(
             val formats = streamingData["formats"]?.jsonArray ?: JsonArray(emptyList())
             val expiresSec = streamingData["expiresInSeconds"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 18000L
 
-            val selected = selectBestAudioFormat(adaptive + formats, dataSaver)
+            val selected = selectAudioFormat(adaptive + formats, qualityTier)
             if (selected != null) {
                 return selected.copy(expiresAtMs = System.currentTimeMillis() + (expiresSec * 1000L) - 60_000L)
             }
@@ -145,7 +231,7 @@ class InnerTubeClient @Inject constructor(
         return null
     }
 
-    private fun selectBestAudioFormat(formats: List<JsonElement>, dataSaver: Boolean): ResolvedStream? {
+    private fun selectAudioFormat(formats: List<JsonElement>, tier: AudioQualityTier): ResolvedStream? {
         data class Candidate(
             val url: String,
             val itag: Int,
@@ -174,24 +260,24 @@ class InnerTubeClient @Inject constructor(
 
         if (candidates.isEmpty()) return null
 
-        val chosen = if (dataSaver) {
-            // Data Saver: pick 48-70 kbps stream (itag 249, 250, 139) if present
-            candidates.minByOrNull { it.bitrateBps }!!
-        } else {
-            // Filter out low-quality 48/64 kbps unless nothing higher exists
-            val highQualityPool = candidates.filter { it.bitrateBps >= 85_000 && it.itag !in setOf(139, 249, 250, 599, 600) }
-                .ifEmpty { candidates }
-
-            // Preference order:
-            // 1. Opus 774 / AAC 141 (256 kbps Premium)
-            // 2. Opus 251 (~160 kbps VBR)
-            // 3. M4A / AAC 140 (128 kbps)
-            // 4. Highest bitrate remaining
-            highQualityPool.firstOrNull { it.itag == 774 }
-                ?: highQualityPool.firstOrNull { it.itag == 141 }
-                ?: highQualityPool.firstOrNull { it.itag == 251 }
-                ?: highQualityPool.firstOrNull { it.itag == 140 }
-                ?: highQualityPool.maxByOrNull { it.bitrateBps }!!
+        val chosen = when (tier) {
+            AudioQualityTier.DATA_SAVER -> {
+                candidates.minByOrNull { it.bitrateBps }!!
+            }
+            AudioQualityTier.NORMAL -> {
+                candidates.firstOrNull { it.itag == 140 }
+                    ?: candidates.filter { it.bitrateBps in 90_000..150_000 }.maxByOrNull { it.bitrateBps }
+                    ?: candidates.maxByOrNull { it.bitrateBps }!!
+            }
+            AudioQualityTier.AUTO_HIGHEST, AudioQualityTier.HIGH -> {
+                val highPool = candidates.filter { it.bitrateBps >= 85_000 && it.itag !in setOf(139, 249, 250, 599, 600) }
+                    .ifEmpty { candidates }
+                highPool.firstOrNull { it.itag == 774 }
+                    ?: highPool.firstOrNull { it.itag == 141 }
+                    ?: highPool.firstOrNull { it.itag == 251 }
+                    ?: highPool.firstOrNull { it.itag == 140 }
+                    ?: highPool.maxByOrNull { it.bitrateBps }!!
+            }
         }
 
         val isOpus = chosen.mimeType.contains("opus", ignoreCase = true)
@@ -222,22 +308,40 @@ class InnerTubeClient @Inject constructor(
         )
     }
 
+    private fun isOnUnmeteredNetwork(): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val net = cm.activeNetwork ?: return true
+        val caps = cm.getNetworkCapabilities(net) ?: return true
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+    }
+
     private suspend fun postEndpoint(
         endpoint: String,
         body: JsonObject,
         clientNameHeader: String,
         clientVersion: String,
-        userAgentOverride: String? = null
+        userAgentOverride: String? = null,
+        visitorData: String = "",
+        continuation: String? = null
     ): JsonObject? {
         val auth: AuthState = preferences.authState.first()
         return runCatching {
-            val responseText: String = httpClient.post("$BASE_URL/$endpoint?prettyPrint=false") {
+            val responseText: String = httpClient.post("$BASE_URL/$endpoint") {
+                parameter("prettyPrint", "false")
+                if (!continuation.isNullOrBlank()) {
+                    parameter("continuation", continuation)
+                    parameter("type", "next")
+                }
                 contentType(ContentType.Application.Json)
                 header("Origin", ORIGIN)
                 header("Referer", "$ORIGIN/")
                 header("X-Origin", ORIGIN)
                 header("X-YouTube-Client-Name", clientNameHeader)
                 header("X-YouTube-Client-Version", clientVersion)
+                if (visitorData.isNotBlank()) {
+                    header("X-Goog-Visitor-Id", visitorData)
+                }
                 header(
                     "User-Agent",
                     userAgentOverride
@@ -262,12 +366,13 @@ class InnerTubeClient @Inject constructor(
         return "SAPISIDHASH ${ts}_$hex"
     }
 
-    private fun webRemixContext(): JsonObject = buildJsonObject {
+    private fun webRemixContext(visitorData: String = ""): JsonObject = buildJsonObject {
         put("client", buildJsonObject {
             put("clientName", "WEB_REMIX")
             put("clientVersion", WEB_REMIX_VERSION)
             put("hl", "en")
             put("gl", "US")
+            if (visitorData.isNotBlank()) put("visitorData", visitorData)
         })
     }
 

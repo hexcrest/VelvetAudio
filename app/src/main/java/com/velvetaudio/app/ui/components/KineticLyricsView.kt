@@ -81,6 +81,9 @@ fun KineticLyricsView(
     positionMs: Long,
     glowColor: Color,
     showTranslation: Boolean,
+    wordGlowEnabled: Boolean = true,
+    blurEnabled: Boolean = true,
+    interludeDotsEnabled: Boolean = true,
     onToggleTranslation: () -> Unit,
     onSeekTo: (Long) -> Unit,
     onRefreshLyrics: () -> Unit,
@@ -193,7 +196,7 @@ fun KineticLyricsView(
             val hasTranslations = remember(lines) { lines.any { !it.translation.isNullOrBlank() } }
 
             // Check if currently in a >4s instrumental interlude
-            val introInterlude = lyrics.isSynced && lines.first().startTimeMs > 4000L && positionMs < lines.first().startTimeMs
+            val introInterlude = interludeDotsEnabled && lyrics.isSynced && lines.first().startTimeMs > 4000L && positionMs < lines.first().startTimeMs
 
             LazyColumn(
                 state = listState,
@@ -244,7 +247,7 @@ fun KineticLyricsView(
                     )
 
                     val targetBlurDp: Dp = when {
-                        !lyrics.isSynced || isManualMode || isActive -> 0.dp
+                        !blurEnabled || !lyrics.isSynced || isManualMode || isActive -> 0.dp
                         distance == 1 -> 2.dp
                         distance == 2 -> 3.5.dp
                         else -> 6.dp
@@ -284,11 +287,21 @@ fun KineticLyricsView(
                             }
                     ) {
                         if (isActive && lyrics.isSynced) {
-                            ActiveGlowingLyricLine(
-                                line = line,
-                                positionMs = positionMs,
-                                glowColor = glowColor
-                            )
+                            if (wordGlowEnabled) {
+                                ActiveGlowingLyricLine(
+                                    line = line,
+                                    positionMs = positionMs,
+                                    glowColor = glowColor
+                                )
+                            } else {
+                                Text(
+                                    text = line.text,
+                                    color = Color.White,
+                                    fontSize = 26.sp,
+                                    lineHeight = 34.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         } else {
                             Text(
                                 text = line.text,
@@ -313,7 +326,7 @@ fun KineticLyricsView(
 
                     // Interlude dots after this line if gap to next vocal > 4 seconds
                     val nextLine = lines.getOrNull(index + 1)
-                    if (lyrics.isSynced && nextLine != null) {
+                    if (interludeDotsEnabled && lyrics.isSynced && nextLine != null) {
                         val gapStart = if (line.words.isNotEmpty()) line.words.last().endTimeMs else (line.startTimeMs + 2500L)
                         val gapDuration = nextLine.startTimeMs - gapStart
                         val inGap = gapDuration > 4000L && positionMs in gapStart until nextLine.startTimeMs

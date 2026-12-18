@@ -15,9 +15,12 @@ import com.velvetaudio.app.data.local.VelvetPreferences
 import com.velvetaudio.app.data.local.db.TrackDao
 import com.velvetaudio.app.data.local.db.TrackEntity
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository
+import com.velvetaudio.app.di.DynamicProxySelector
 import com.velvetaudio.app.domain.model.AudioSourceType
-import com.velvetaudio.app.domain.model.AudioSpec
 import com.velvetaudio.app.domain.model.Track
+import com.velvetaudio.app.social.ListenTogetherManager
+import com.velvetaudio.app.social.RemoteSyncEvent
+import com.velvetaudio.app.social.SocialIntegrationsManager
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -56,7 +59,10 @@ class PlaybackController @Inject constructor(
     private val ytRepository: YouTubeMusicRepository,
     private val trackDao: TrackDao,
     private val preferences: VelvetPreferences,
-    private val audioDeviceMonitor: AudioDeviceMonitor
+    private val audioDeviceMonitor: AudioDeviceMonitor,
+    private val listenTogetherManager: ListenTogetherManager,
+    private val socialIntegrationsManager: SocialIntegrationsManager,
+    private val proxySelector: DynamicProxySelector
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -72,7 +78,8 @@ class PlaybackController @Inject constructor(
 
     init {
         connectService()
-        observeSpeedPitch()
+        observeSpeedPitchAndProxy()
+        observeRemoteListenTogether()
     }
 
     private fun connectService() {
@@ -91,10 +98,52 @@ class PlaybackController @Inject constructor(
         )
     }
 
-    private fun observeSpeedPitch() {
+    private fun observeSpeedPitchAndProxy() {
         scope.launch {
             preferences.playbackPreferences.collect { prefs ->
                 controller?.playbackParameters = PlaybackParameters(prefs.playbackSpeed, prefs.playbackPitch)
+            }
+        }
+        scope.launch {
+            preferences.proxySettings.collect { proxy ->
+                proxySelector.currentProxy = proxy
+            }
+        }
+    }
+
+    private fun observeRemoteListenTogether() {
+        scope.launch {
+            listenTogetherManager.events.collect { ev ->
+                if (ev is RemoteSyncEvent.ApplyRoomState) {
+                    val tolerance = preferences.listenTogetherSettings.first().syncToleranceMs
+                    val st = _state.value
+                    val incomingTrack = ev.queue.getOrNull(ev.currentIndex)
+                    val sameTrack = st.currentTrack?.id == incomingTrack?.id && st.queue.size == ev.queue.size
+
+                    if (!sameTrack && incomingTrack != null) {
+                        _state.update {
+                            it.copy(
+                                queue = ev.queue,
+                                currentIndex = ev.currentIndex,
+                                currentTrack = incomingTrack
+                            )
+                        }
+                        playIndexInternal(
+                            index = ev.currentIndex,
+                            isCrossfade = false,
+                            initialSeekMs = ev.targetPositionMs,
+                            autoPlay = ev.isPlaying,
+                            fromRemoteSync = true
+                        )
+                    } else {
+                        val mc = controller ?: return@collect
+                        if (listenTogetherManager.shouldCorrectDrift(mc.currentPosition, ev.targetPositionMs, tolerance)) {
+                            mc.seekTo(ev.targetPositionMs.coerceAtLeast(0L))
+                        }
+                        if (ev.isPlaying && !mc.isPlaying) mc.play()
+                        else if (!ev.isPlaying && mc.isPlaying) mc.pause()
+                    }
+                }
             }
         }
     }
@@ -103,6 +152,10 @@ class PlaybackController @Inject constructor(
         mc.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _state.update { it.copy(isPlaying = isPlaying) }
+                val st = _state.value
+                st.currentTrack?.let { tr ->
+                    socialIntegrationsManager.onTrackStarted(tr, mc.currentPosition, st.durationMs, isPlaying)
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -152,15 +205,12 @@ class PlaybackController @Inject constructor(
     }
 
     fun addToQueue(track: Track) {
-        _state.update { st ->
-            if (st.queue.isEmpty()) {
-                st
-            } else {
-                st.copy(queue = st.queue + track)
-            }
-        }
-        if (_state.value.queue.isEmpty()) {
+        val wasEmpty = _state.value.queue.isEmpty()
+        if (wasEmpty) {
             playTrack(track)
+        } else {
+            _state.update { st -> st.copy(queue = st.queue + track) }
+            broadcastPartySync()
         }
     }
 
@@ -168,18 +218,22 @@ class PlaybackController @Inject constructor(
         val mc = controller ?: return
         if (mc.isPlaying) {
             mc.pause()
+            broadcastPartySync(isPlayingOverride = false)
         } else {
             if (mc.mediaItemCount == 0 && _state.value.currentTrack != null) {
                 playIndexInternal(_state.value.currentIndex.coerceAtLeast(0), isCrossfade = false)
             } else {
                 mc.play()
+                broadcastPartySync(isPlayingOverride = true)
             }
         }
     }
 
     fun seekTo(positionMs: Long) {
-        controller?.seekTo(positionMs.coerceAtLeast(0L))
-        _state.update { it.copy(positionMs = positionMs.coerceAtLeast(0L)) }
+        val clamped = positionMs.coerceAtLeast(0L)
+        controller?.seekTo(clamped)
+        _state.update { it.copy(positionMs = clamped) }
+        broadcastPartySync(positionOverride = clamped)
     }
 
     fun skipNext() {
@@ -257,7 +311,13 @@ class PlaybackController @Inject constructor(
         }
     }
 
-    private fun playIndexInternal(index: Int, isCrossfade: Boolean) {
+    private fun playIndexInternal(
+        index: Int,
+        isCrossfade: Boolean,
+        initialSeekMs: Long = 0L,
+        autoPlay: Boolean = true,
+        fromRemoteSync: Boolean = false
+    ) {
         val st = _state.value
         val track = st.queue.getOrNull(index) ?: return
         crossfadeTriggeredForId = null
@@ -269,7 +329,7 @@ class PlaybackController @Inject constructor(
                     currentIndex = index,
                     currentTrack = track,
                     isBuffering = true,
-                    positionMs = 0L,
+                    positionMs = initialSeekMs,
                     errorMessage = null
                 )
             }
@@ -296,20 +356,22 @@ class PlaybackController @Inject constructor(
                 )
             }
 
-            // Persist in Room history
+            if (!fromRemoteSync) {
+                broadcastPartySync(isPlayingOverride = autoPlay, positionOverride = initialSeekMs)
+            }
+
+            socialIntegrationsManager.onTrackStarted(enrichedTrack, initialSeekMs, enrichedTrack.durationMs, autoPlay)
+
             launch(Dispatchers.IO) {
                 val existing = trackDao.getTrackById(enrichedTrack.id)
                 val now = System.currentTimeMillis()
                 if (existing != null) {
                     trackDao.updatePlayedAt(enrichedTrack.id, now)
                 } else {
-                    trackDao.upsertTrack(
-                        TrackEntity.fromDomain(enrichedTrack.copy(playedAt = now))
-                    )
+                    trackDao.upsertTrack(TrackEntity.fromDomain(enrichedTrack.copy(playedAt = now)))
                 }
             }
 
-            // Apply Bit-Perfect / mixer attributes for USB-C DAC when playing Hi-Res local or streaming
             val dspState = preferences.dspSettings.first()
             val bitPerfectRequested = dspState.bitPerfectEnabled &&
                 enrichedTrack.sourceType == AudioSourceType.LOCAL &&
@@ -323,21 +385,40 @@ class PlaybackController @Inject constructor(
             val mc = controller ?: return@launch
             val item = buildMediaItem(enrichedTrack, resolved.url)
 
-            val crossfadeSec = preferences.playbackPreferences.first().crossfadeDurationSec
+            val prefs = preferences.playbackPreferences.first()
+            val crossfadeSec = if (prefs.automixEnabled) prefs.crossfadeDurationSec else 0
             if (isCrossfade && crossfadeSec > 0) {
                 mc.volume = 0f
                 mc.setMediaItem(item)
                 mc.prepare()
-                mc.play()
+                if (initialSeekMs > 0L) mc.seekTo(initialSeekMs)
+                if (autoPlay) mc.play()
                 runFadeIn(mc, crossfadeSec)
             } else {
                 fadeInJob?.cancel()
                 mc.volume = 1f
                 mc.setMediaItem(item)
                 mc.prepare()
-                mc.play()
+                if (initialSeekMs > 0L) mc.seekTo(initialSeekMs)
+                if (autoPlay) mc.play() else mc.pause()
             }
         }
+    }
+
+    private fun broadcastPartySync(
+        isPlayingOverride: Boolean? = null,
+        positionOverride: Long? = null
+    ) {
+        val st = _state.value
+        val pos = positionOverride ?: controller?.currentPosition ?: st.positionMs
+        val playing = isPlayingOverride ?: controller?.isPlaying ?: st.isPlaying
+        listenTogetherManager.broadcastPlaybackChange(
+            currentTrack = st.currentTrack,
+            queue = st.queue,
+            currentIndex = st.currentIndex,
+            positionMs = pos,
+            isPlaying = playing
+        )
     }
 
     private fun runFadeIn(mc: MediaController, durationSec: Int) {
@@ -347,7 +428,6 @@ class PlaybackController @Inject constructor(
             val stepDelay = (durationSec * 1000L) / steps
             for (i in 1..steps) {
                 val t = i.toFloat() / steps.toFloat()
-                // Equal-power fade-in curve
                 mc.volume = sin(t * Math.PI / 2.0).toFloat().coerceIn(0f, 1f)
                 delay(stepDelay)
             }
@@ -363,12 +443,16 @@ class PlaybackController @Inject constructor(
                 if (mc != null) {
                     val pos = mc.currentPosition.coerceAtLeast(0L)
                     val dur = mc.duration.coerceAtLeast(0L)
+                    val resolvedDur = if (dur > 0) dur else (_state.value.currentTrack?.durationMs ?: 0L)
                     _state.update {
                         it.copy(
                             positionMs = pos,
-                            durationMs = if (dur > 0) dur else (it.currentTrack?.durationMs ?: 0L),
+                            durationMs = resolvedDur,
                             isPlaying = mc.isPlaying
                         )
+                    }
+                    _state.value.currentTrack?.let { tr ->
+                        socialIntegrationsManager.onPlaybackProgress(tr, pos, resolvedDur, mc.isPlaying)
                     }
                     checkAutoMixCrossfade(mc, pos, dur)
                 }
@@ -379,8 +463,9 @@ class PlaybackController @Inject constructor(
 
     private suspend fun checkAutoMixCrossfade(mc: MediaController, posMs: Long, durMs: Long) {
         if (!mc.isPlaying || durMs <= 15_000L) return
-        val crossfadeSec = preferences.playbackPreferences.first().crossfadeDurationSec
-        if (crossfadeSec <= 0) return
+        val prefs = preferences.playbackPreferences.first()
+        if (!prefs.automixEnabled || prefs.crossfadeDurationSec <= 0) return
+        val crossfadeSec = prefs.crossfadeDurationSec
 
         val st = _state.value
         val current = st.currentTrack ?: return
@@ -391,7 +476,6 @@ class PlaybackController @Inject constructor(
         val remainingMs = durMs - posMs
         if (remainingMs in 150L..windowMs) {
             val progress = 1f - (remainingMs.toFloat() / windowMs.toFloat())
-            // Smooth equal-power fade-out of outgoing track
             mc.volume = cos(progress * Math.PI / 2.0).toFloat().coerceIn(0.05f, 1f)
             if (remainingMs <= 450L && crossfadeTriggeredForId != current.id) {
                 crossfadeTriggeredForId = current.id

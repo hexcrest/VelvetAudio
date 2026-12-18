@@ -6,7 +6,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -35,13 +34,14 @@ import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -52,9 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -78,8 +76,8 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
 import com.velvetaudio.app.data.local.AuthState
-import com.velvetaudio.app.data.local.PlaybackPreferences
 import com.velvetaudio.app.data.local.db.PlaylistEntity
+import com.velvetaudio.app.data.remote.innertube.YouTubeLibraryBundle
 import com.velvetaudio.app.data.remote.innertube.YouTubeMusicRepository.SearchFilter
 import com.velvetaudio.app.domain.model.CollectionDetail
 import com.velvetaudio.app.domain.model.ConnectedAudioDevice
@@ -87,11 +85,13 @@ import com.velvetaudio.app.domain.model.HomeCardItem
 import com.velvetaudio.app.domain.model.HomeSection
 import com.velvetaudio.app.domain.model.MusicCollection
 import com.velvetaudio.app.domain.model.Track
+import com.velvetaudio.app.social.ListenTogetherUiState
 import com.velvetaudio.app.ui.components.CollectionCard
 import com.velvetaudio.app.ui.components.TrackRowItem
 import com.velvetaudio.app.ui.components.UsbDacStatusChip
 import com.velvetaudio.app.ui.theme.LiquidGlassCard
 import com.velvetaudio.app.ui.theme.LiquidGlassSurface
+import com.velvetaudio.app.ui.theme.LocalCanvasColor
 import com.velvetaudio.app.ui.theme.VelvetColors
 import com.velvetaudio.app.ui.viewmodel.ExploreUiState
 import com.velvetaudio.app.ui.viewmodel.SearchUiState
@@ -104,6 +104,7 @@ fun HomeScreen(
     activeTrackId: String?,
     connectedDevice: ConnectedAudioDevice,
     authState: AuthState,
+    listenTogetherState: ListenTogetherUiState,
     downloadProgress: Map<String, Float>,
     onRefresh: () -> Unit,
     onPlayTrack: (Track) -> Unit,
@@ -115,12 +116,13 @@ fun HomeScreen(
     onStartRadio: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit,
     onOpenDsp: () -> Unit,
+    onOpenListenTogether: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenLogin: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 160.dp),
+        contentPadding = PaddingValues(top = 12.dp, bottom = 170.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         item {
@@ -129,20 +131,49 @@ fun HomeScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "VelvetAudio",
                         color = VelvetColors.TextPrimary,
-                        fontSize = 26.sp,
+                        fontSize = 27.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Text(
                         text = if (authState.isLoggedIn) authState.accountLabel else "Guest Mode • InnerTube + Hi-Res",
                         color = VelvetColors.TextSecondary,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        onClick = onOpenListenTogether,
+                        shape = CircleShape,
+                        color = if (listenTogetherState.isConnected) VelvetColors.LosslessEmerald.copy(alpha = 0.22f)
+                        else Color.White.copy(alpha = 0.1f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.Groups,
+                                contentDescription = "Listen Together",
+                                tint = if (listenTogetherState.isConnected) VelvetColors.LosslessEmerald else Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            if (listenTogetherState.isConnected) {
+                                Text(
+                                    listenTogetherState.roomCode,
+                                    color = VelvetColors.LosslessEmerald,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
                     IconButton(onClick = onOpenDsp) {
                         Icon(Icons.Rounded.Equalizer, contentDescription = "DSP Suite", tint = VelvetColors.GoldAccent)
                     }
@@ -155,6 +186,33 @@ fun HomeScreen(
                     }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = Color.White)
+                    }
+                }
+            }
+        }
+
+        if (!authState.isLoggedIn) {
+            item {
+                LiquidGlassSurface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    tint = VelvetColors.Magenta.copy(alpha = 0.16f)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text("Sync Your YouTube Music", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Load all your YT playlists, liked songs, albums & history", color = VelvetColors.TextSecondary, fontSize = 12.sp)
+                        }
+                        Button(
+                            onClick = onOpenLogin,
+                            colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Magenta)
+                        ) {
+                            Text("Sign In", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }
@@ -188,7 +246,7 @@ fun HomeScreen(
                             LiquidGlassCard(
                                 onClick = { onPlayQueue(recentlyPlayed, idx) },
                                 modifier = Modifier.width(156.dp),
-                                shape = RoundedCornerShape(16.dp)
+                                shape = RoundedCornerShape(18.dp)
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Box(
@@ -353,7 +411,7 @@ fun ExploreScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 160.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 170.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
@@ -464,15 +522,18 @@ fun ExploreScreen(
 
 @Composable
 fun LibraryScreen(
+    authState: AuthState,
+    ytLibrary: YouTubeLibraryBundle,
+    ytLibrarySyncing: Boolean,
     likedTracks: List<Track>,
-    ytSyncedLikes: List<Track>,
     localTracks: List<Track>,
     downloadedTracks: List<Track>,
     recentlyPlayed: List<Track>,
     playlists: List<PlaylistEntity>,
-    ytSyncedPlaylists: List<MusicCollection>,
     activeTrackId: String?,
     downloadProgress: Map<String, Float>,
+    onSyncYtLibrary: () -> Unit,
+    onOpenLogin: () -> Unit,
     onScanLocal: () -> Unit,
     onPlayTrack: (Track) -> Unit,
     onPlayQueue: (List<Track>, Int) -> Unit,
@@ -489,7 +550,7 @@ fun LibraryScreen(
 ) {
     val context = LocalContext.current
     var selectedSection by remember { mutableIntStateOf(0) }
-    val sections = listOf("Local Hi-Res", "Songs", "Downloads", "Playlists", "Albums", "Artists", "History")
+    val sections = listOf("YouTube Music", "Playlists", "Songs", "Local Hi-Res", "Downloads", "Albums", "Artists", "History")
     var showCreatePlaylist by remember { mutableStateOf(false) }
 
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO
@@ -501,7 +562,7 @@ fun LibraryScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 14.dp, bottom = 160.dp),
+        contentPadding = PaddingValues(top = 14.dp, bottom = 170.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -511,8 +572,19 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Library", color = VelvetColors.TextPrimary, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                IconButton(onClick = { showCreatePlaylist = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "New Playlist", tint = VelvetColors.GoldAccent)
+                Row {
+                    if (authState.isLoggedIn) {
+                        IconButton(onClick = onSyncYtLibrary) {
+                            if (ytLibrarySyncing) {
+                                CircularProgressIndicator(color = VelvetColors.LosslessEmerald, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                            } else {
+                                Icon(Icons.Rounded.Sync, contentDescription = "Sync YouTube Music", tint = VelvetColors.LosslessEmerald)
+                            }
+                        }
+                    }
+                    IconButton(onClick = { showCreatePlaylist = true }) {
+                        Icon(Icons.Rounded.Add, contentDescription = "New Playlist", tint = VelvetColors.GoldAccent)
+                    }
                 }
             }
         }
@@ -537,11 +609,151 @@ fun LibraryScreen(
         }
 
         when (selectedSection) {
-            0 -> { // Local Hi-Res
+            0 -> { // Full YouTube Music Library
+                if (!authState.isLoggedIn) {
+                    item {
+                        LiquidGlassSurface(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                            shape = RoundedCornerShape(18.dp),
+                            tint = VelvetColors.Magenta.copy(alpha = 0.16f)
+                        ) {
+                            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text("Connect Your YouTube Music Account", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                                Text(
+                                    "Sign in to load all your YouTube Music playlists, Liked Music, saved albums, subscribed artists, and YT listening history.",
+                                    color = VelvetColors.TextSecondary,
+                                    fontSize = 13.sp
+                                )
+                                Button(
+                                    onClick = onOpenLogin,
+                                    colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Magenta)
+                                ) {
+                                    Text("Sign in to YouTube Music")
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    if (ytLibrary.playlists.isNotEmpty()) {
+                        item {
+                            Text("YT Music Playlists (${ytLibrary.playlists.size})", color = VelvetColors.GoldAccent, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(ytLibrary.playlists) { col ->
+                                    CollectionCard(collection = col, onClick = { onOpenYtCollection(col) })
+                                }
+                            }
+                        }
+                    }
+                    if (ytLibrary.savedAlbums.isNotEmpty()) {
+                        item {
+                            Text("Saved YT Albums (${ytLibrary.savedAlbums.size})", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(ytLibrary.savedAlbums) { col ->
+                                    CollectionCard(collection = col, onClick = { onOpenYtCollection(col) })
+                                }
+                            }
+                        }
+                    }
+                    if (ytLibrary.subscribedArtists.isNotEmpty()) {
+                        item {
+                            Text("Subscribed Artists (${ytLibrary.subscribedArtists.size})", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(ytLibrary.subscribedArtists) { col ->
+                                    CollectionCard(collection = col, onClick = { onOpenYtCollection(col) })
+                                }
+                            }
+                        }
+                    }
+                    if (ytLibrary.likedSongs.isNotEmpty()) {
+                        item {
+                            Text("YT Liked Music (${ytLibrary.likedSongs.size})", color = VelvetColors.Magenta, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
+                        }
+                        itemsIndexed(ytLibrary.likedSongs, key = { idx, t -> "ytlike_${t.id}_$idx" }) { idx, track ->
+                            TrackRowItem(
+                                track = track,
+                                isActive = track.id == activeTrackId,
+                                downloadProgress = downloadProgress[track.id],
+                                onPlay = { onPlayQueue(ytLibrary.likedSongs, idx) },
+                                onToggleLike = { onToggleLike(track) },
+                                onDownload = { onDownload(track) },
+                                onAddToQueue = { onAddToQueue(track) },
+                                onStartRadio = { onStartRadio(track) },
+                                onAddToPlaylist = { onAddToPlaylist(track) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            1 -> { // Playlists (Local + YT)
+                items(playlists, key = { it.id }) { pl ->
+                    LiquidGlassCard(
+                        onClick = { onOpenLocalPlaylist(pl) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        shape = RoundedCornerShape(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(pl.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                                Text(pl.description.ifBlank { "Local Playlist" }, color = VelvetColors.TextSecondary, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { onDeletePlaylist(pl.id) }) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = VelvetColors.TextSecondary)
+                            }
+                        }
+                    }
+                }
+                if (ytLibrary.playlists.isNotEmpty()) {
+                    item {
+                        Text(
+                            "YouTube Music Playlists",
+                            color = VelvetColors.GoldAccent,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                        )
+                    }
+                    items(ytLibrary.playlists, key = { "ytpl_${it.id}" }) { col ->
+                        LiquidGlassCard(
+                            onClick = { onOpenYtCollection(col) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                            shape = RoundedCornerShape(16.dp)
+                        ) {
+                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(col.title, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text(col.subtitle, color = VelvetColors.TextSecondary, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+
+            2 -> { // Songs (Liked + YT Likes)
+                val allSongs = (likedTracks + ytLibrary.likedSongs).distinctBy { it.id }
+                itemsIndexed(allSongs, key = { _, t -> t.id }) { idx, track ->
+                    TrackRowItem(
+                        track = track,
+                        isActive = track.id == activeTrackId,
+                        downloadProgress = downloadProgress[track.id],
+                        onPlay = { onPlayQueue(allSongs, idx) },
+                        onToggleLike = { onToggleLike(track) },
+                        onDownload = { onDownload(track) },
+                        onAddToQueue = { onAddToQueue(track) },
+                        onStartRadio = { onStartRadio(track) },
+                        onAddToPlaylist = { onAddToPlaylist(track) }
+                    )
+                }
+            }
+
+            3 -> { // Local Hi-Res
                 item {
                     LiquidGlassSurface(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                        shape = RoundedCornerShape(16.dp)
+                        shape = RoundedCornerShape(18.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -599,24 +811,7 @@ fun LibraryScreen(
                 }
             }
 
-            1 -> { // Songs (Liked + YT Likes)
-                val allSongs = (likedTracks + ytSyncedLikes).distinctBy { it.id }
-                itemsIndexed(allSongs, key = { _, t -> t.id }) { idx, track ->
-                    TrackRowItem(
-                        track = track,
-                        isActive = track.id == activeTrackId,
-                        downloadProgress = downloadProgress[track.id],
-                        onPlay = { onPlayQueue(allSongs, idx) },
-                        onToggleLike = { onToggleLike(track) },
-                        onDownload = { onDownload(track) },
-                        onAddToQueue = { onAddToQueue(track) },
-                        onStartRadio = { onStartRadio(track) },
-                        onAddToPlaylist = { onAddToPlaylist(track) }
-                    )
-                }
-            }
-
-            2 -> { // Downloads
+            4 -> { // Downloads
                 itemsIndexed(downloadedTracks, key = { _, t -> t.id }) { idx, track ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(modifier = Modifier.weight(1f)) {
@@ -639,54 +834,21 @@ fun LibraryScreen(
                 }
             }
 
-            3 -> { // Playlists
-                items(playlists, key = { it.id }) { pl ->
-                    LiquidGlassCard(
-                        onClick = { onOpenLocalPlaylist(pl) },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(pl.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                Text("Local Custom Playlist", color = VelvetColors.TextSecondary, fontSize = 12.sp)
-                            }
-                            IconButton(onClick = { onDeletePlaylist(pl.id) }) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = VelvetColors.TextSecondary)
-                            }
-                        }
-                    }
-                }
-                if (ytSyncedPlaylists.isNotEmpty()) {
-                    item {
-                        Text(
-                            "YouTube Music Playlists",
-                            color = VelvetColors.GoldAccent,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                        )
-                    }
-                    items(ytSyncedPlaylists) { col ->
+            5 -> { // Albums
+                if (ytLibrary.savedAlbums.isNotEmpty()) {
+                    items(ytLibrary.savedAlbums, key = { "ytalb_${it.id}" }) { col ->
                         LiquidGlassCard(
                             onClick = { onOpenYtCollection(col) },
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                             shape = RoundedCornerShape(14.dp)
                         ) {
-                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(col.title, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                                Text(col.subtitle, color = VelvetColors.TextSecondary, fontSize = 12.sp)
+                                Text("YouTube Album", color = VelvetColors.GoldAccent, fontSize = 11.sp)
                             }
                         }
                     }
                 }
-            }
-
-            4 -> { // Albums grouped from local & liked
                 val albums = (localTracks + likedTracks + downloadedTracks)
                     .filter { it.album.isNotBlank() }
                     .groupBy { it.album }
@@ -704,7 +866,21 @@ fun LibraryScreen(
                 }
             }
 
-            5 -> { // Artists grouped
+            6 -> { // Artists
+                if (ytLibrary.subscribedArtists.isNotEmpty()) {
+                    items(ytLibrary.subscribedArtists, key = { "ytart_${it.id}" }) { col ->
+                        LiquidGlassCard(
+                            onClick = { onOpenYtCollection(col) },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text(col.title, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                Text("YouTube Artist", color = VelvetColors.Magenta, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
                 val artists = (localTracks + likedTracks + downloadedTracks).groupBy { it.artist }
                 items(artists.entries.toList()) { (artistName, tracks) ->
                     LiquidGlassCard(
@@ -720,13 +896,14 @@ fun LibraryScreen(
                 }
             }
 
-            else -> { // History
-                itemsIndexed(recentlyPlayed, key = { _, t -> "hist_${t.id}" }) { idx, track ->
+            else -> { // History (Local + YT History)
+                val combined = (recentlyPlayed + ytLibrary.ytHistory).distinctBy { it.id }
+                itemsIndexed(combined, key = { idx, t -> "hist_${t.id}_$idx" }) { idx, track ->
                     TrackRowItem(
                         track = track,
                         isActive = track.id == activeTrackId,
                         downloadProgress = downloadProgress[track.id],
-                        onPlay = { onPlayQueue(recentlyPlayed, idx) },
+                        onPlay = { onPlayQueue(combined, idx) },
                         onToggleLike = { onToggleLike(track) },
                         onDownload = { onDownload(track) },
                         onAddToQueue = { onAddToQueue(track) },
@@ -841,7 +1018,7 @@ fun SearchScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 160.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 170.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (state.results.songs.isNotEmpty()) {
@@ -914,16 +1091,17 @@ fun CollectionDetailScreen(
     downloadProgress: Map<String, Float>,
     onBack: () -> Unit,
     onPlayQueue: (List<Track>, Int) -> Unit,
+    onOpenSubCollection: (MusicCollection) -> Unit,
     onToggleLike: (Track) -> Unit,
     onDownload: (Track) -> Unit,
     onAddToQueue: (Track) -> Unit,
     onStartRadio: (Track) -> Unit,
     onAddToPlaylist: (Track) -> Unit
 ) {
-    Surface(modifier = Modifier.fillMaxSize(), color = VelvetColors.Obsidian) {
+    Surface(modifier = Modifier.fillMaxSize(), color = LocalCanvasColor.current) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 12.dp, bottom = 160.dp)
+            contentPadding = PaddingValues(top = 12.dp, bottom = 170.dp)
         ) {
             item {
                 Row(
@@ -994,6 +1172,27 @@ fun CollectionDetailScreen(
                     }
                 }
             } else {
+                if (detail.subCollections.isNotEmpty()) {
+                    item {
+                        Text(
+                            "Featured Collections",
+                            color = Color.White,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(detail.subCollections) { sub ->
+                                CollectionCard(collection = sub, onClick = { onOpenSubCollection(sub) })
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                }
+
                 itemsIndexed(detail.tracks, key = { idx, t -> "${t.id}_$idx" }) { idx, track ->
                     TrackRowItem(
                         track = track,
@@ -1010,59 +1209,4 @@ fun CollectionDetailScreen(
             }
         }
     }
-}
-
-@Composable
-fun SettingsDialog(
-    playbackPrefs: PlaybackPreferences,
-    authState: AuthState,
-    onSetDataSaver: (Boolean) -> Unit,
-    onSetCrossfadeSec: (Int) -> Unit,
-    onOpenLogin: () -> Unit,
-    onSignOut: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("VelvetAudio Settings") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Data Saver (48–64 kbps)", fontWeight = FontWeight.SemiBold)
-                        Text("Prefer low-bitrate streams on YouTube Music", fontSize = 12.sp, color = VelvetColors.TextSecondary)
-                    }
-                    Switch(checked = playbackPrefs.dataSaverEnabled, onCheckedChange = onSetDataSaver)
-                }
-
-                Column {
-                    Text("AutoMix / DJ Crossfade: ${playbackPrefs.crossfadeDurationSec}s", fontWeight = FontWeight.SemiBold)
-                    Slider(
-                        value = playbackPrefs.crossfadeDurationSec.toFloat(),
-                        onValueChange = { onSetCrossfadeSec(it.toInt()) },
-                        valueRange = 0f..12f
-                    )
-                }
-
-                if (authState.isLoggedIn) {
-                    Button(onClick = { onSignOut(); onDismiss() }, modifier = Modifier.fillMaxWidth()) {
-                        Text("Sign Out (Switch to Guest Mode)")
-                    }
-                } else {
-                    Button(
-                        onClick = { onDismiss(); onOpenLogin() },
-                        colors = ButtonDefaults.buttonColors(containerColor = VelvetColors.Magenta),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Sign in to YouTube Music")
-                    }
-                }
-            }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } }
-    )
 }

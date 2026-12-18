@@ -16,7 +16,13 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.velvetaudio.app.MainActivity
 import com.velvetaudio.app.audio.dsp.AudiophileDspAudioProcessor
+import com.velvetaudio.app.data.local.VelvetPreferences
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -25,6 +31,10 @@ class VelvetPlaybackService : MediaSessionService() {
     @Inject
     lateinit var dspAudioProcessor: AudiophileDspAudioProcessor
 
+    @Inject
+    lateinit var preferences: VelvetPreferences
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var mediaSession: MediaSession? = null
     private var player: ExoPlayer? = null
 
@@ -59,6 +69,12 @@ class VelvetPlaybackService : MediaSessionService() {
 
         player = exoPlayer
 
+        serviceScope.launch {
+            preferences.playbackPreferences.collect { prefs ->
+                exoPlayer.skipSilenceEnabled = prefs.skipSilence
+            }
+        }
+
         val openAppIntent = PendingIntent.getActivity(
             this,
             0,
@@ -85,6 +101,7 @@ class VelvetPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         mediaSession?.run {
             player.release()
             release()

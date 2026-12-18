@@ -19,25 +19,65 @@ import kotlinx.serialization.json.jsonPrimitive
 
 object InnerTubeParser {
 
+    fun extractContinuationToken(root: JsonObject): String? {
+        val nextCont = findObjectsByKey(root, "nextContinuationData").firstOrNull()
+        nextCont?.get("continuation")?.jsonPrimitive?.contentOrNull?.let { return it }
+
+        val contCmd = findObjectsByKey(root, "continuationCommand").firstOrNull()
+        return contCmd?.get("token")?.jsonPrimitive?.contentOrNull
+    }
+
+    fun extractAccountName(accountMenuRoot: JsonObject): String? {
+        val header = findObjectsByKey(accountMenuRoot, "activeAccountHeaderRenderer").firstOrNull()
+            ?: return null
+        val name = header["accountName"]?.let(::extractRunsText)?.takeIf { it.isNotBlank() }
+        val handle = header["channelHandle"]?.let(::extractRunsText)?.takeIf { it.isNotBlank() }
+        return when {
+            name != null && handle != null -> "$name ($handle)"
+            name != null -> name
+            else -> handle
+        }
+    }
+
     fun parseHomeSections(root: JsonObject): List<HomeSection> {
         val sections = mutableListOf<HomeSection>()
+
         val sectionLists = findObjectsByKey(root, "sectionListRenderer")
         for (sectionList in sectionLists) {
             val contents = sectionList["contents"]?.jsonArray ?: continue
-            for (entry in contents) {
-                val obj = entry as? JsonObject ?: continue
-                obj["musicCarouselShelfRenderer"]?.jsonObject?.let { shelf ->
-                    parseCarouselShelf(shelf)?.let { sections.add(it) }
-                }
-                obj["musicShelfRenderer"]?.jsonObject?.let { shelf ->
-                    parseMusicShelf(shelf)?.let { sections.add(it) }
-                }
-                obj["gridRenderer"]?.jsonObject?.let { grid ->
-                    parseGridRenderer(grid)?.let { sections.add(it) }
-                }
+            parseContentsArray(contents, sections)
+        }
+
+        // Also handle sectionListContinuation responses
+        val continuationContents = findObjectsByKey(root, "sectionListContinuation")
+        for (cont in continuationContents) {
+            val contents = cont["contents"]?.jsonArray ?: continue
+            parseContentsArray(contents, sections)
+        }
+
+        // Direct gridRenderer (e.g. FEmusic_liked_playlists / albums)
+        if (sections.isEmpty()) {
+            val grids = findObjectsByKey(root, "gridRenderer")
+            for (grid in grids) {
+                parseGridRenderer(grid)?.let { sections.add(it) }
             }
         }
         return sections
+    }
+
+    private fun parseContentsArray(contents: JsonArray, out: MutableList<HomeSection>) {
+        for (entry in contents) {
+            val obj = entry as? JsonObject ?: continue
+            obj["musicCarouselShelfRenderer"]?.jsonObject?.let { shelf ->
+                parseCarouselShelf(shelf)?.let { out.add(it) }
+            }
+            obj["musicShelfRenderer"]?.jsonObject?.let { shelf ->
+                parseMusicShelf(shelf)?.let { out.add(it) }
+            }
+            obj["gridRenderer"]?.jsonObject?.let { grid ->
+                parseGridRenderer(grid)?.let { out.add(it) }
+            }
+        }
     }
 
     fun parseMoodsAndGenres(root: JsonObject): List<HomeSection> {
@@ -111,6 +151,7 @@ object InnerTubeParser {
         val headerObj = findObjectsByKey(root, "musicResponsiveHeaderRenderer").firstOrNull()
             ?: findObjectsByKey(root, "musicDetailHeaderRenderer").firstOrNull()
             ?: findObjectsByKey(root, "musicImmersiveHeaderRenderer").firstOrNull()
+            ?: findObjectsByKey(root, "musicVisualHeaderRenderer").firstOrNull()
 
         val title = headerObj?.get("title")?.let(::extractRunsText)?.takeIf { it.isNotBlank() } ?: fallback.title
         val subtitle = headerObj?.get("subtitle")?.let(::extractRunsText)
@@ -132,11 +173,38 @@ object InnerTubeParser {
             }
         }
 
+        // Also include any two-row song/playlist items if artist/mood page uses carousels
+        val relatedCollections = mutableListOf<MusicCollection>()
+        if (tracks.isEmpty()) {
+            val carousels = findObjectsByKey(root, "musicCarouselShelfRenderer")
+            for (carousel in carousels) {
+                parseCarouselShelf(carousel)?.items?.forEach { item ->
+                    when (item) {
+                        is HomeCardItem.SongItem -> tracks.add(item.track)
+                        is HomeCardItem.CollectionItem -> relatedCollections.add(item.collection)
+                    }
+                }
+            }
+        }
+
         return CollectionDetail(
             collection = fallback.copy(title = title, subtitle = subtitle, artworkUrl = artwork),
             description = description,
-            tracks = tracks
+            tracks = tracks,
+            subCollections = relatedCollections
         )
+    }
+
+    fun parsePlaylistContinuationTracks(root: JsonObject, fallbackArtwork: String? = null): List<Track> {
+        val tracks = mutableListOf<Track>()
+        val items = findObjectsByKey(root, "musicResponsiveListItemRenderer")
+        for (item in items) {
+            val parsed = parseResponsiveListItem(item, fallbackArtwork = fallbackArtwork)
+            if (parsed is HomeCardItem.SongItem) {
+                tracks.add(parsed.track)
+            }
+        }
+        return tracks
     }
 
     fun parseUpNextTracks(root: JsonObject): List<Track> {
@@ -223,7 +291,7 @@ object InnerTubeParser {
     private fun parseGridRenderer(grid: JsonObject): HomeSection? {
         val title = grid["header"]?.jsonObject
             ?.get("gridHeaderRenderer")?.jsonObject
-            ?.get("title")?.let(::extractRunsText) ?: return null
+            ?.get("title")?.let(::extractRunsText) ?: "Collection"
         val items = grid["items"]?.jsonArray?.mapNotNull { el ->
             val obj = el as? JsonObject ?: return@mapNotNull null
             obj["musicTwoRowItemRenderer"]?.jsonObject?.let(::parseTwoRowItem)
@@ -317,7 +385,6 @@ object InnerTubeParser {
 
         val artwork = extractThumbnailUrl(obj) ?: fallbackArtwork
 
-        // Check videoId from overlay play button or playlistItemData or navigationEndpoint
         val videoId = obj["playlistItemData"]?.jsonObject?.get("videoId")?.jsonPrimitive?.contentOrNull
             ?: obj["overlay"]?.jsonObject
                 ?.get("musicItemThumbnailOverlayRenderer")?.jsonObject
@@ -394,8 +461,6 @@ object InnerTubeParser {
     }
 
     private fun extractThumbnailUrl(obj: JsonObject): String? {
-        val thumbs = findObjectsByKey(obj, "thumbnails")
-            .firstOrNull() // won't match array directly, check thumbnail key
         val directThumbArray = (obj["thumbnail"]?.jsonObject
             ?.get("musicThumbnailRenderer")?.jsonObject
             ?.get("thumbnail")?.jsonObject
@@ -405,8 +470,12 @@ object InnerTubeParser {
                 ?.get("thumbnail")?.jsonObject
                 ?.get("thumbnails")?.jsonArray)
             ?: (obj["thumbnail"]?.jsonObject?.get("thumbnails")?.jsonArray)
+            ?: (obj["foregroundThumbnail"]?.jsonObject
+                ?.get("musicThumbnailRenderer")?.jsonObject
+                ?.get("thumbnail")?.jsonObject
+                ?.get("thumbnails")?.jsonArray)
 
-        val arr = directThumbArray ?: thumbs?.get("thumbnails")?.jsonArray
+        val arr = directThumbArray ?: findObjectsByKey(obj, "thumbnails").firstOrNull()?.get("thumbnails")?.jsonArray
         val url = arr?.lastOrNull()?.jsonObject?.get("url")?.jsonPrimitive?.contentOrNull
         return url?.let { upgradeArtworkUrl(it) }
     }

@@ -171,6 +171,16 @@ class PlaybackController @Inject constructor(
                 }
             }
 
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                _state.update {
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = "Playback error: ${error.localizedMessage ?: error.errorCodeName}"
+                    )
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 val idx = mc.currentMediaItemIndex
                 val queue = _state.value.queue
@@ -382,7 +392,19 @@ class PlaybackController @Inject constructor(
                 bitPerfectRequested = bitPerfectRequested
             )
 
-            val mc = controller ?: return@launch
+            var mc = controller
+            if (mc == null) {
+                var waited = 0
+                while (mc == null && waited < 3000) {
+                    delay(50L)
+                    waited += 50
+                    mc = controller
+                }
+            }
+            if (mc == null) {
+                _state.update { it.copy(isBuffering = false, errorMessage = "Audio service not ready") }
+                return@launch
+            }
             val item = buildMediaItem(enrichedTrack, resolved.url)
 
             val prefs = preferences.playbackPreferences.first()

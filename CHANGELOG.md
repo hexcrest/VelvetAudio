@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.0.1] - 2026-12-18
+
+### Fixed
+- **Stream Resolution Fix ("Could not load stream"):** Switched InnerTube player resolution to use `https://www.youtube.com/youtubei/v1/player` with `IOS` (`20.10.4`) and `ANDROID` (`20.10.38`) client contexts for unauthenticated / fallback playback instead of `music.youtube.com` endpoints that returned `LOGIN_REQUIRED` / `UNPLAYABLE`.
+- **ExoPlayer DataSource & Startup Safety:** Configured `DefaultHttpDataSource.Factory` with cross-protocol redirects and iOS YouTube User-Agent in `VelvetPlaybackService`, plus controller connection wait & explicit `onPlayerError` reporting in `PlaybackController`.
+
 ## [2.0.0] - 2026-12-18
 
 ### Added

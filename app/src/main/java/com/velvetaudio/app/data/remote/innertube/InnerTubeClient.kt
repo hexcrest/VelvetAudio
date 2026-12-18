@@ -50,11 +50,14 @@ class InnerTubeClient @Inject constructor(
     private val preferences: VelvetPreferences
 ) {
     companion object {
-        private const val BASE_URL = "https://music.youtube.com/youtubei/v1"
-        private const val ORIGIN = "https://music.youtube.com"
+        private const val MUSIC_BASE_URL = "https://music.youtube.com/youtubei/v1"
+        private const val WWW_BASE_URL = "https://www.youtube.com/youtubei/v1"
+        private const val MUSIC_ORIGIN = "https://music.youtube.com"
+        private const val WWW_ORIGIN = "https://www.youtube.com"
         private const val WEB_REMIX_VERSION = "1.20250115.01.00"
         private const val ANDROID_MUSIC_VERSION = "7.29.52"
-        private const val IOS_MUSIC_VERSION = "7.29"
+        private const val IOS_VERSION = "20.10.4"
+        private const val ANDROID_VERSION = "20.10.38"
     }
 
     @Volatile
@@ -68,7 +71,7 @@ class InnerTubeClient @Inject constructor(
             return stored
         }
         val fetched = runCatching {
-            val html: String = httpClient.get(ORIGIN) {
+            val html: String = httpClient.get(MUSIC_ORIGIN) {
                 header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
             }.body()
             Regex(""""VISITOR_DATA":"([^"]+)"""").find(html)?.groupValues?.getOrNull(1).orEmpty()
@@ -163,39 +166,59 @@ class InnerTubeClient @Inject constructor(
 
     suspend fun resolveAudioStream(videoId: String): ResolvedStream? {
         val prefs = preferences.playbackPreferences.first()
+        val auth = preferences.authState.first()
         val isWifi = isOnUnmeteredNetwork()
         val qualityTier = if (isWifi) prefs.wifiQuality else prefs.mobileQuality
+        val visitor = ensureVisitorData()
 
-        val clients = listOf(
-            ClientProfile(
-                name = "ANDROID_MUSIC",
-                version = ANDROID_MUSIC_VERSION,
-                headerId = "21",
-                userAgent = "com.google.android.apps.youtube.music/7.29.52 (Linux; U; Android 14) gzip",
-                context = androidMusicContext()
-            ),
-            ClientProfile(
-                name = "IOS_MUSIC",
-                version = IOS_MUSIC_VERSION,
-                headerId = "26",
-                userAgent = "com.google.ios.youtubemusic/7.29 (iPhone16,2; U; CPU iOS 18_1 like Mac OS X)",
-                context = iosMusicContext()
-            ),
-            ClientProfile(
-                name = "ANDROID_VR",
-                version = "1.60.19",
-                headerId = "28",
-                userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip",
-                context = androidVrContext()
-            ),
-            ClientProfile(
-                name = "WEB_REMIX",
-                version = WEB_REMIX_VERSION,
-                headerId = "67",
-                userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-                context = webRemixContext(ensureVisitorData())
-            )
+        val iosProfile = ClientProfile(
+            name = "IOS",
+            version = IOS_VERSION,
+            headerId = "5",
+            userAgent = "com.google.ios.youtube/$IOS_VERSION (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X)",
+            context = iosContext(visitor),
+            baseUrl = WWW_BASE_URL,
+            origin = WWW_ORIGIN,
+            sendAuth = false
         )
+        val androidProfile = ClientProfile(
+            name = "ANDROID",
+            version = ANDROID_VERSION,
+            headerId = "3",
+            userAgent = "com.google.android.youtube/$ANDROID_VERSION (Linux; U; Android 14) gzip",
+            context = androidContext(visitor),
+            baseUrl = WWW_BASE_URL,
+            origin = WWW_ORIGIN,
+            sendAuth = false
+        )
+        val androidMusicProfile = ClientProfile(
+            name = "ANDROID_MUSIC",
+            version = ANDROID_MUSIC_VERSION,
+            headerId = "21",
+            userAgent = "com.google.android.apps.youtube.music/$ANDROID_MUSIC_VERSION (Linux; U; Android 14) gzip",
+            context = androidMusicContext(visitor),
+            baseUrl = MUSIC_BASE_URL,
+            origin = MUSIC_ORIGIN,
+            sendAuth = true
+        )
+        val androidVrProfile = ClientProfile(
+            name = "ANDROID_VR",
+            version = "1.60.19",
+            headerId = "28",
+            userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; Quest 3 Build/SQ3A.220605.009.A1) gzip",
+            context = androidVrContext(),
+            baseUrl = WWW_BASE_URL,
+            origin = WWW_ORIGIN,
+            sendAuth = false
+        )
+
+        // When logged in, try ANDROID_MUSIC first (for Premium AAC 141 / Opus 774), then IOS/ANDROID.
+        // In Guest Mode, use IOS & ANDROID on www.youtube.com/youtubei/v1/player which return direct unencrypted streams.
+        val clients = if (auth.isLoggedIn) {
+            listOf(androidMusicProfile, iosProfile, androidProfile, androidVrProfile)
+        } else {
+            listOf(iosProfile, androidProfile, androidVrProfile, androidMusicProfile)
+        }
 
         for (profile in clients) {
             val body = buildJsonObject {
@@ -209,7 +232,11 @@ class InnerTubeClient @Inject constructor(
                 body = body,
                 clientNameHeader = profile.headerId,
                 clientVersion = profile.version,
-                userAgentOverride = profile.userAgent
+                userAgentOverride = profile.userAgent,
+                visitorData = visitor,
+                baseUrl = profile.baseUrl,
+                origin = profile.origin,
+                sendAuth = profile.sendAuth
             ) ?: continue
 
             val status = response["playabilityStatus"]?.jsonObject
@@ -323,20 +350,23 @@ class InnerTubeClient @Inject constructor(
         clientVersion: String,
         userAgentOverride: String? = null,
         visitorData: String = "",
-        continuation: String? = null
+        continuation: String? = null,
+        baseUrl: String = MUSIC_BASE_URL,
+        origin: String = MUSIC_ORIGIN,
+        sendAuth: Boolean = true
     ): JsonObject? {
         val auth: AuthState = preferences.authState.first()
         return runCatching {
-            val responseText: String = httpClient.post("$BASE_URL/$endpoint") {
+            val responseText: String = httpClient.post("$baseUrl/$endpoint") {
                 parameter("prettyPrint", "false")
                 if (!continuation.isNullOrBlank()) {
                     parameter("continuation", continuation)
                     parameter("type", "next")
                 }
                 contentType(ContentType.Application.Json)
-                header("Origin", ORIGIN)
-                header("Referer", "$ORIGIN/")
-                header("X-Origin", ORIGIN)
+                header("Origin", origin)
+                header("Referer", "$origin/")
+                header("X-Origin", origin)
                 header("X-YouTube-Client-Name", clientNameHeader)
                 header("X-YouTube-Client-Version", clientVersion)
                 if (visitorData.isNotBlank()) {
@@ -347,9 +377,9 @@ class InnerTubeClient @Inject constructor(
                     userAgentOverride
                         ?: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
                 )
-                if (auth.isLoggedIn) {
+                if (sendAuth && auth.isLoggedIn) {
                     header("Cookie", auth.cookieHeader)
-                    header("Authorization", buildSapisidHash(auth.sapisid))
+                    header("Authorization", buildSapisidHash(auth.sapisid, origin))
                     header("X-Goog-AuthUser", "0")
                 }
                 setBody(body.toString())
@@ -358,9 +388,9 @@ class InnerTubeClient @Inject constructor(
         }.getOrNull()
     }
 
-    private fun buildSapisidHash(sapisid: String): String {
+    private fun buildSapisidHash(sapisid: String, origin: String = MUSIC_ORIGIN): String {
         val ts = System.currentTimeMillis() / 1000L
-        val input = "$ts $sapisid $ORIGIN"
+        val input = "$ts $sapisid $origin"
         val digest = MessageDigest.getInstance("SHA-1").digest(input.toByteArray(Charsets.UTF_8))
         val hex = digest.joinToString("") { "%02x".format(it) }
         return "SAPISIDHASH ${ts}_$hex"
@@ -376,24 +406,39 @@ class InnerTubeClient @Inject constructor(
         })
     }
 
-    private fun androidMusicContext(): JsonObject = buildJsonObject {
+    private fun androidMusicContext(visitorData: String = ""): JsonObject = buildJsonObject {
         put("client", buildJsonObject {
             put("clientName", "ANDROID_MUSIC")
             put("clientVersion", ANDROID_MUSIC_VERSION)
             put("androidSdkVersion", 34)
             put("hl", "en")
             put("gl", "US")
+            if (visitorData.isNotBlank()) put("visitorData", visitorData)
         })
     }
 
-    private fun iosMusicContext(): JsonObject = buildJsonObject {
+    private fun iosContext(visitorData: String = ""): JsonObject = buildJsonObject {
         put("client", buildJsonObject {
-            put("clientName", "IOS_MUSIC")
-            put("clientVersion", IOS_MUSIC_VERSION)
+            put("clientName", "IOS")
+            put("clientVersion", IOS_VERSION)
+            put("deviceMake", "Apple")
             put("deviceModel", "iPhone16,2")
-            put("osVersion", "18.1")
+            put("osName", "iOS")
+            put("osVersion", "18.3.2.22D82")
             put("hl", "en")
             put("gl", "US")
+            if (visitorData.isNotBlank()) put("visitorData", visitorData)
+        })
+    }
+
+    private fun androidContext(visitorData: String = ""): JsonObject = buildJsonObject {
+        put("client", buildJsonObject {
+            put("clientName", "ANDROID")
+            put("clientVersion", ANDROID_VERSION)
+            put("androidSdkVersion", 34)
+            put("hl", "en")
+            put("gl", "US")
+            if (visitorData.isNotBlank()) put("visitorData", visitorData)
         })
     }
 
@@ -416,6 +461,9 @@ class InnerTubeClient @Inject constructor(
         val version: String,
         val headerId: String,
         val userAgent: String,
-        val context: JsonObject
+        val context: JsonObject,
+        val baseUrl: String,
+        val origin: String,
+        val sendAuth: Boolean
     )
 }

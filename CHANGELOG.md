@@ -1,5 +1,18 @@
 # Changelog
 
+## [3.0.0] - 2026-12-19
+
+### Added & Upgraded (Full BitChord Parity Edition — Rebranded for VelvetAudio)
+- **Full Liquid-Glass UI & Visual Parity (`shared` + `sharedUi` + Haze + Glass Backdrop):**
+  - Integrated BitChord's complete Compose Multiplatform UI, hardware backdrop refraction shaders, `FloatingTabBar` + `GlassSelectionPill`, animated Apple Music / Spotify / Tidal album canvas, Replay story posters, Home Speed Dial & Top Picks, Search, Library, Explore, Mixes, and Settings.
+- **Audio & Native C++ Pipeline (`exclusive_output` + ONNX Automix + FFmpeg):**
+  - Added C++ NDK USB DAC bit-perfect exclusive output, ONNX-powered beat-matching Automix DJ transitions, FFmpeg lossless/Hi-Res decoders (`ALAC`, `FLAC`, `AC-4`, `EAC-3`, `DTS`), SMB / WebDAV / Local Media libraries, Google Cast, and Stats for Nerds.
+- **Synchronized Lyrics, Social & Sync:**
+  - Multi-source word-by-word synced lyrics (`LRCLIB`, `KuGou`, `BetterLyrics`, `BiniLyrics`, `LyricsPlus`, `SimpMusic`, `Unison`, `Megalobiz`, `Genius`), on-device lyrics translation, lyrics image/video card sharing, Spotify integration, Discord Rich Presence, Last.fm, ListenBrainz, Google Drive cloud backup, and Listen Together party sync.
+- **VelvetAudio Branding, Signing & GitHub Self-Updater:**
+  - Branded across all UI surfaces, shares, folders (`Music/VelvetAudio`), package (`com.velvetaudio.app`), custom obsidian-magenta VelvetAudio launcher icon (default + selectable Glass/Neon variants), universal release APK (`VelvetAudio.apk`) signed with `velvetaudio.jks`, and `AppUpdateChecker` targeting `hexcrest/VelvetAudio`.
+  - Licensed under **GNU GPLv3** ([LICENSE](LICENSE)) with upstream credit to [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord).
+
 ## [2.4.0] - 2026-12-18
 
 ### Added

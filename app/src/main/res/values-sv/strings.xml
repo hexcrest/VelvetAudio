@@ -297,7 +297,7 @@
     <string name="equalizer_bitstream_footer">Equalizern arbetar på avkodat ljud. Det här spåret skickas vidare som en bitstream för att din enhet ska avkoda, så det finns inga sampel att filtrera här.</string>
     <string name="system_equalizer">Systemequalizer</string>
     <string name="system_equalizer_subtitle">Enhetens egen panel</string>
-    <string name="system_equalizer_footer">Körs efter BitChords, på hela ljudsessionen. Att använda båda applicerar båda.</string>
+    <string name="system_equalizer_footer">Körs efter VelvetAudios, på hela ljudsessionen. Att använda båda applicerar båda.</string>
     <string name="eq_preset_flat">Platt</string>
     <string name="eq_preset_acoustic">Akustisk</string>
     <string name="eq_preset_bass_boost">Basboost</string>
@@ -409,10 +409,10 @@
     <string name="beta">Beta</string>
     <string name="refresh_rate">Uppdateringsfrekvens</string>
     <string name="high_performance_before_enabling">Innan du aktiverar</string>
-    <string name="high_performance_battery_warning">Ställ först in BitChords batterianvändning till Obegränsad. Högre uppdateringsfrekvenser använder mer batteri, CPU och GPU, och kan värma enheten.</string>
+    <string name="high_performance_battery_warning">Ställ först in VelvetAudios batterianvändning till Obegränsad. Högre uppdateringsfrekvenser använder mer batteri, CPU och GPU, och kan värma enheten.</string>
     <string name="open_battery_settings">Öppna batteriinställningar</string>
     <string name="enable_high_performance_title">Aktivera högprestandaläge?</string>
-    <string name="enable_high_performance_confirmation">Aktivera bara om BitChords batterianvändning är inställd på Obegränsad. Android kan fortfarande begränsa uppdateringsfrekvensen när enheten är varm eller har låg batterinivå.</string>
+    <string name="enable_high_performance_confirmation">Aktivera bara om VelvetAudios batterianvändning är inställd på Obegränsad. Android kan fortfarande begränsa uppdateringsfrekvensen när enheten är varm eller har låg batterinivå.</string>
     <string name="enable">Aktivera</string>
     <string name="not_yet">Inte ännu</string>
     <string name="activity">Aktivitet</string>
@@ -1039,8 +1039,8 @@
 
     <string name="bit_perfect_output">Bitperfekt utgång</string>
     <string name="bit_perfect_bypassed_footer">Bitperfekt utgång är redo, så de tonade inställningarna förbikopplas och Dolby Atmos-versioner begärs inte. De fungerar igen när DAC:en kopplas från eller läget är av.</string>
-    <string name="bit_perfect_sheet_warning">Skickar spåret till DAC:en oförändrat. Equalizer, loudness-normalisering, övertoning, Automix, uppspelningshastighet och BitChords volym förbikopplas.</string>
-    <string name="bit_perfect_mode_off_subtitle">Ljudet går genom Androids mixer och BitChords effekter.</string>
+    <string name="bit_perfect_sheet_warning">Skickar spåret till DAC:en oförändrat. Equalizer, loudness-normalisering, övertoning, Automix, uppspelningshastighet och VelvetAudios volym förbikopplas.</string>
+    <string name="bit_perfect_mode_off_subtitle">Ljudet går genom Androids mixer och VelvetAudios effekter.</string>
     <string name="bit_perfect_mode_usb_android">USB-DAC</string>
     <string name="bit_perfect_mode_usb_android_subtitle">Android 14 öppnar DAC:en vid varje spårs egen hastighet och bitdjup, utan mixning eller omsampling.</string>
     <string name="bit_perfect_requires_android_14">Kräver Android 14 eller senare</string>
@@ -1253,7 +1253,7 @@
     <string name="song_info_unavailable">Inte tillgängligt</string>
     <string name="song_info_error">En del information kunde inte laddas.</string>
     <string name="song_info_retry">Försök igen</string>
-    <!-- Settings: BitChord for Wear OS -->
+    <!-- Settings: VelvetAudio for Wear OS -->
     <string name="wear_os_section">VelvetAudio för Wear OS</string>
     <string name="wear_os_page_title">Wear OS</string>
     <string name="wear_os_your_watches">Dina klockor</string>
@@ -1527,7 +1527,7 @@
     <string name="proxy_not_configured">Aktiverad, men ingen slutpunkt är angiven</string>
     <string name="proxy_on">På</string>
     <string name="proxy_enable">Använd en proxy</string>
-    <string name="proxy_enable_subtitle">Skicka BitChords nätverksförfrågningar via proxyn nedan.</string>
+    <string name="proxy_enable_subtitle">Skicka VelvetAudios nätverksförfrågningar via proxyn nedan.</string>
     <string name="proxy_protocol">Protokoll</string>
     <string name="proxy_host">Värd</string>
     <string name="proxy_host_hint">proxy.example.com eller 192.0.2.10</string>

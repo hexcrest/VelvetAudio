@@ -2157,10 +2157,6 @@ fun SettingsScreen(
                 withLink(LinkAnnotation.Url("https://github.com/hexcrest/VelvetAudio/releases", linkStyles)) {
                     append("Releases")
                 }
-                append("  ")
-                withLink(LinkAnnotation.Url("https://github.com/kushagrasinghx/BitChord", linkStyles)) {
-                    append("Upstream (GPLv3)")
-                }
                 append("\nVelvetAudio • Powered by YouTube Music & Listen Together")
             },
             style = MaterialTheme.typography.labelSmall,

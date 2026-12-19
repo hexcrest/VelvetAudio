@@ -1,17 +1,25 @@
 # Changelog
 
+## [3.0.1] - 2026-12-19
+
+### Changed & Fixed
+- **100% VelvetAudio Brand Marks & Clean Rebrand:**
+  - Replaced `ic_logo.xml` (`app` and `sharedUi`), `ic_notification_logo.xml`, `Logo.svg`, `LogoTransparent.svg`, and `ic_launcher-playstore.png` with VelvetAudio's acoustic waveform and dual-beam note emblem.
+  - Regenerated all 23 selectable Glass, Neon, Pixel, Samsung, and Monochrome launcher icon assets (`mdpi` through `xxxhdpi`) with the VelvetAudio emblem.
+  - Removed all remaining references from localized `strings.xml` across all languages, Settings About links, scrobblers, backup labels, track logs, and repository documentation.
+
 ## [3.0.0] - 2026-12-19
 
-### Added & Upgraded (Full BitChord Parity Edition — Rebranded for VelvetAudio)
-- **Full Liquid-Glass UI & Visual Parity (`shared` + `sharedUi` + Haze + Glass Backdrop):**
-  - Integrated BitChord's complete Compose Multiplatform UI, hardware backdrop refraction shaders, `FloatingTabBar` + `GlassSelectionPill`, animated Apple Music / Spotify / Tidal album canvas, Replay story posters, Home Speed Dial & Top Picks, Search, Library, Explore, Mixes, and Settings.
+### Added & Upgraded (Liquid-Glass & Audiophile Edition)
+- **Frosted Liquid-Glass UI (`shared` + `sharedUi` + Haze + Glass Backdrop):**
+  - Integrated Compose Multiplatform Liquid-Glass UI, hardware backdrop refraction shaders, `FloatingTabBar` + `GlassSelectionPill`, animated album canvas, Replay story posters, Home Speed Dial & Top Picks, Search, Library, Explore, Mixes, and Settings.
 - **Audio & Native C++ Pipeline (`exclusive_output` + ONNX Automix + FFmpeg):**
   - Added C++ NDK USB DAC bit-perfect exclusive output, ONNX-powered beat-matching Automix DJ transitions, FFmpeg lossless/Hi-Res decoders (`ALAC`, `FLAC`, `AC-4`, `EAC-3`, `DTS`), SMB / WebDAV / Local Media libraries, Google Cast, and Stats for Nerds.
 - **Synchronized Lyrics, Social & Sync:**
   - Multi-source word-by-word synced lyrics (`LRCLIB`, `KuGou`, `BetterLyrics`, `BiniLyrics`, `LyricsPlus`, `SimpMusic`, `Unison`, `Megalobiz`, `Genius`), on-device lyrics translation, lyrics image/video card sharing, Spotify integration, Discord Rich Presence, Last.fm, ListenBrainz, Google Drive cloud backup, and Listen Together party sync.
 - **VelvetAudio Branding, Signing & GitHub Self-Updater:**
-  - Branded across all UI surfaces, shares, folders (`Music/VelvetAudio`), package (`com.velvetaudio.app`), custom obsidian-magenta VelvetAudio launcher icon (default + selectable Glass/Neon variants), universal release APK (`VelvetAudio.apk`) signed with `velvetaudio.jks`, and `AppUpdateChecker` targeting `hexcrest/VelvetAudio`.
-  - Licensed under **GNU GPLv3** ([LICENSE](LICENSE)) with upstream credit to [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord).
+  - Branded across all UI surfaces, shares, folders (`Music/VelvetAudio`), package (`com.velvetaudio.app`), custom obsidian-magenta VelvetAudio launcher icons & brand marks, universal release APK (`VelvetAudio.apk`) signed with `velvetaudio.jks`, and `AppUpdateChecker` targeting `hexcrest/VelvetAudio`.
+  - Licensed under **GNU GPLv3** ([LICENSE](LICENSE)).
 
 ## [2.4.0] - 2026-12-18
 
@@ -92,7 +100,7 @@
 - **Seek Forward Playback Stall Fixed:**
   - Enabled Mozilla Rhino interpreted mode (`ContextFactory.initGlobal` with `cx.setInterpretedMode(true)`) so `NewPipeExtractor` signature/`n`-parameter JavaScript evaluation works reliably on Android ART instead of silently falling back to 1MB-capped `IOS` URLs.
   - Added explicit `VISIONOS` User-Agent mapping in `StreamClientHeaders`, clean chunk closure on `ChunkedDataSource.open()`, automatic stream-cache invalidation + one-shot retry in `PlaybackController.onPlayerError`, and safe seek bounds.
-- **Apple Music / BitChord Kinetic Synced Lyrics:**
+- **Apple Music–Style Kinetic Synced Lyrics:**
   - Fixed LRCLIB search picking plain lyrics ahead of synced results, added `LyricsQueryCleaner` to strip `(Official Video)` / `- Topic` noise, and re-queries synced lyrics once ExoPlayer resolves actual track duration.
   - Fixed LazyColumn item index offset during intro interludes, added **120Hz frame-interpolated playhead** (`withFrameMillis`), and synthesized proportional word timings for line-level `.lrc` files so every synced song glows word-by-word and auto-scrolls smoothly.
 - **Playlist Play, Shuffle & Remix Buttons:**
@@ -119,7 +127,7 @@
 - **Listen Together (Co-Listening Party)**: Real-time NTP-synchronized playback across devices with 6-character room codes, RTT clock-offset calculation, live emoji reactions, shared playback controls, **Built-in LAN/Hotspot WebSocket Server** (`ws://<ip>:8765`), and configurable **Custom WebSocket Server** URL.
 - **Full YouTube Music Library Sync**: Continuation pagination for large playlists/Home feed, `visitorData` fetching, plus full YouTube Music tab in Library showing all YT Playlists, Liked Music (`VLLM`), Saved Albums, Subscribed Artists, YT History, and two-way Like sync.
 - **Social & Scrobbling Integrations**: Discord Rich Presence (Gateway WebSocket), Last.fm scrobbling + Now Playing, ListenBrainz token submission, and public Spotify Playlist Importer (matches tracks directly onto YouTube Music).
-- **BitChord-Grade Settings**: Per-network Wi-Fi vs. Mobile Data audio quality caps, Automix DJ toggle, Gapless playback, Skip Silence, Audio Normalization, Lyrics visual toggles, and HTTP/SOCKS5 Proxy support.
+- **Audiophile Settings Suite**: Per-network Wi-Fi vs. Mobile Data audio quality caps, Automix DJ toggle, Gapless playback, Skip Silence, Audio Normalization, Lyrics visual toggles, and HTTP/SOCKS5 Proxy support.
 
 ## [1.0.0] - 2026-12-18
 

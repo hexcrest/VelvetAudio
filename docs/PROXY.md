@@ -1,6 +1,6 @@
 # Proxy support
 
-BitChord can send its HTTP and HTTPS traffic through an HTTP or SOCKS5 proxy.
+VelvetAudio can send its HTTP and HTTPS traffic through an HTTP or SOCKS5 proxy.
 The setting is under **Settings → Network → Proxy**. A per-source override is
 available from each user-added addon's row on **Settings → Sources**.
 

@@ -91,7 +91,7 @@ object AppUpdateChecker {
     private fun latestReleaseUrl(repo: String) = "${releasesUrl(repo)}/latest"
     /** Newest first; how far back the TV app looks for the last release that shipped it. */
     private fun recentReleasesUrl(repo: String) = "${releasesUrl(repo)}?per_page=30"
-    private const val TV_APK_PREFIX = "BitChordTV-"
+    private const val TV_APK_PREFIX = "VelvetAudioTV-"
 
     private val json = Json { ignoreUnknownKeys = true }
 

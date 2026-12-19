@@ -1372,7 +1372,7 @@
     <string name="song_info_unavailable">Not available</string>
     <string name="song_info_error">Some information could not be loaded.</string>
     <string name="song_info_retry">Retry</string>
-    <!-- Settings: BitChord for Wear OS -->
+    <!-- Settings: VelvetAudio for Wear OS -->
     <string name="wear_os_section">VelvetAudio for Wear OS</string>
     <string name="wear_os_page_title">Wear OS</string>
     <string name="wear_os_your_watches">Your watches</string>
@@ -1589,7 +1589,7 @@
     <string name="source_proxy_test">Test this source\'s proxy</string>
     <string name="auto_play_on_bluetooth_connection">Auto-play on Bluetooth connection</string>
     <string name="auto_play_on_bluetooth_connection_subtitle">Resumes playback when Bluetooth headphones or a speaker connect, unless you paused it yourself</string>
-    <!-- BitChord Connect: the desktop app on the same network -->
+    <!-- VelvetAudio Connect: the desktop app on the same network -->
     <string name="connect_track_not_portable">This track can\'t play on %1$s</string>
     <string name="connect_now_playing_here">Playing here, from %1$s</string>
     <string name="connect_pair_title">Pair with %1$s?</string>

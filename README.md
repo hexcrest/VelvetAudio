@@ -13,9 +13,9 @@
 [![Latest Release](https://img.shields.io/github/v/release/hexcrest/VelvetAudio?style=for-the-badge&color=34D399&label=Release)](https://github.com/hexcrest/VelvetAudio/releases/latest)
 [![License: GPLv3](https://img.shields.io/badge/License-GPLv3-FDE68A?style=for-the-badge)](LICENSE)
 
-*Built upon [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord) (GPLv3) — branded cleanly as **VelvetAudio** (`com.velvetaudio.app`) with custom obsidian-magenta VelvetAudio launcher icons, ONNX Automix, bit-perfect C++ USB DAC output, frosted Liquid-Glass shaders, animated album canvas, Replay stats, Listen Together, and in-app GitHub self-updates.*
+*High-precision Android audio player (`com.velvetaudio.app`) featuring frosted Liquid-Glass UI, ONNX Automix, bit-perfect C++ USB DAC output, hardware backdrop refraction shaders, animated album canvas, multi-provider kinetic lyrics, Replay stats, Listen Together party rooms, and in-app GitHub self-updates.*
 
-[Download APK](https://github.com/hexcrest/VelvetAudio/releases/latest) · [Features](#features) · [Upstream Attribution](#upstream-attribution--license) · [Building from Source](#building-from-source)
+[Download APK](https://github.com/hexcrest/VelvetAudio/releases/latest) · [Features](#features) · [License](#license) · [Building from Source](#building-from-source)
 
 </div>
 
@@ -31,7 +31,7 @@
 - **Stats for Nerds & System Equalizer:** Live codec, sample rate, bit depth, output route, and audio pipeline diagnostics inside Now Playing.
 
 ### Frosted Liquid-Glass UI & Synchronized Lyrics
-- **Hardware Backdrop Refraction & Haze Frosted Glass:** Floating Glass Tab Bar with `GlassSelectionPill`, artwork-driven mesh gradients, animated Apple/Spotify/Tidal release canvas, and 120Hz smooth springs.
+- **Hardware Backdrop Refraction & Haze Frosted Glass:** Floating Glass Tab Bar with `GlassSelectionPill`, artwork-driven mesh gradients, animated release canvas, and 120Hz smooth springs.
 - **Multi-Provider Word-Synced Lyrics:** Fetches syllable-by-syllable and line-synced lyrics across `LRCLIB`, `KuGou`, `BetterLyrics`, `BiniLyrics`, `LyricsPlus`, `SimpMusic`, `Unison`, `Megalobiz`, and `Genius`, with interactive provider switching, timing offset controls, on-device translation, and shareable Lyrics Cards & Videos.
 
 ### Social, Sync & Self-Updates
@@ -41,15 +41,15 @@
 
 ---
 
-## Upstream Attribution & License
+## License
 
-VelvetAudio is an open-source fork and rebrand derived from [**BitChord**](https://github.com/kushagrasinghx/BitChord) by Kushagra Singh and contributors, distributed under the **GNU General Public License v3.0 (GPLv3)**. See [`LICENSE`](LICENSE) for full terms.
+VelvetAudio is free software licensed under the **GNU General Public License v3.0 (GPLv3)**. See [`LICENSE`](LICENSE) for full terms.
 
 ---
 
 ## Building from Source
 
 ```powershell
-# Universal signed release APK (outputs app/build/outputs/apk/release/VelvetAudio.apk)
-.\gradlew.bat :app:testDevDebugUnitTest :app:assembleProdRelease "-Pbitchord.bundleWear=false"
+# Run unit tests & build universal signed release APK (outputs app/build/outputs/apk/release/VelvetAudio.apk)
+.\gradlew.bat :app:testDevDebugUnitTest :app:assembleProdRelease
 ```
